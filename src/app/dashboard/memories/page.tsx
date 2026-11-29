@@ -9,11 +9,11 @@ import {
   Loader2,
   MessageCircle,
   PartyPopper,
+  Pin,
   Plus,
   Search,
   Send,
   Sparkles,
-  Tag,
   Trash2,
   Trophy,
   X,
@@ -25,7 +25,6 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
 import { Modal } from "@/components/ui/Modal";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { Avatar } from "@/components/ui/Avatar";
@@ -57,7 +56,7 @@ function todayDateInput() {
 }
 
 export default function FamilyPulseFeedPage() {
-  const { t, tv, formatDate } = useLanguage();
+  const { language, t, tv, formatDate } = useLanguage();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const { profile, activeFamily, members, loadingFamilies } = useFamily();
@@ -68,10 +67,14 @@ export default function FamilyPulseFeedPage() {
   const [familyGoals, setFamilyGoals] = useState<FamilyGoal[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Filters
+  // Compact Filters: All Memories | Pinned | Favorites + optional search
+  const [feedFilter, setFeedFilter] = useState<"all" | "pinned" | "favorites">(
+    "all"
+  );
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | FeedPostType>("all");
   const [selectedTag, setSelectedTag] = useState<string>("all");
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
 
   // Comments UI
   const [expandedComments, setExpandedComments] = useState<
@@ -187,21 +190,58 @@ export default function FamilyPulseFeedPage() {
     return map;
   }, [comments]);
 
-  const allTags = useMemo(() => {
-    const tagSet = new Set<string>();
-    for (const post of posts) {
-      for (const tag of post.tags ?? []) {
-        if (tag.trim()) tagSet.add(tag.trim().toLowerCase());
+  // Load locally pinned post IDs for this family
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!activeFamily) {
+        setPinnedIds([]);
+        return;
       }
-    }
-    return Array.from(tagSet).sort();
-  }, [posts]);
+      try {
+        const raw = window.localStorage.getItem(
+          `family_pulse_pins_${activeFamily.id}`
+        );
+        const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+        setPinnedIds(Array.isArray(parsed) ? parsed : []);
+      } catch {
+        setPinnedIds([]);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activeFamily]);
+
+  const togglePinPost = (postId: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(postId)
+        ? prev.filter((id) => id !== postId)
+        : [...prev, postId];
+      if (activeFamily) {
+        try {
+          window.localStorage.setItem(
+            `family_pulse_pins_${activeFamily.id}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
+  };
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return posts.filter((post) => {
-      if (typeFilter !== "all" && post.post_type !== typeFilter) {
-        return false;
+      if (feedFilter === "pinned") {
+        const isPinned =
+          pinnedIds.includes(post.id) ||
+          post.post_type === "milestone" ||
+          Boolean(post.family_goal_id);
+        if (!isPinned) return false;
+      } else if (feedFilter === "favorites") {
+        const postReacts = reactionsByPost.get(post.id) ?? [];
+        const userReacted = postReacts.some((r) => r.user_id === profile.id);
+        if (!userReacted) return false;
       }
       if (
         selectedTag !== "all" &&
@@ -217,14 +257,25 @@ export default function FamilyPulseFeedPage() {
       );
       return inTitle || inBody || inTags;
     });
-  }, [posts, searchQuery, typeFilter, selectedTag]);
+  }, [
+    posts,
+    searchQuery,
+    feedFilter,
+    selectedTag,
+    pinnedIds,
+    reactionsByPost,
+    profile.id,
+  ]);
 
   const parsedPreviewVideoId = useMemo(
     () => extractYouTubeVideoId(youtubeUrl),
     [youtubeUrl]
   );
 
-  const openCreateModal = (mode: "memory" | "youtube" = "memory") => {
+  const openCreateModal = (
+    mode: "memory" | "youtube" = "memory",
+    openPhotoPicker = false
+  ) => {
     setEditingPost(null);
     setComposerMode(mode);
     setTitle("");
@@ -235,6 +286,11 @@ export default function FamilyPulseFeedPage() {
     setYoutubeUrl("");
     setSelectedGoalId("");
     setModalOpen(true);
+    if (openPhotoPicker) {
+      window.setTimeout(() => {
+        photoInputRef.current?.click();
+      }, 120);
+    }
   };
 
   const openEditModal = (post: FamilyFeedPost) => {
@@ -491,146 +547,151 @@ export default function FamilyPulseFeedPage() {
   }
 
   const isFamilyAdmin = activeFamily.role === "admin";
-  const postTypeFilterOptions: ("all" | FeedPostType)[] = [
-    "all",
-    "photo",
-    "memory",
-    "youtube",
-    "milestone",
-    "event",
-  ];
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow={
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#1B4132]">
-            <Sparkles className="h-3 w-3" />
-            <span>{t.common.sharedBadge}</span>
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* 1. Single-Row Header: Family Pulse + + Camera + + Post */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF2ED] text-[#2C4C3B]">
+            <Sparkles className="h-3.5 w-3.5" />
           </span>
-        }
-        title={t.feed.title}
-        subtitle={t.feed.subtitle}
-        actions={
-          <>
+          <h1 className="truncate font-display text-lg font-bold tracking-tight text-[#1A1816] sm:text-xl">
+            {t.feed.title}
+          </h1>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            id="camera-feed-post-btn"
+            onClick={() => openCreateModal("memory", true)}
+            className="btn-secondary px-2.5 py-1.5 text-xs sm:px-3 sm:py-2"
+          >
+            <Camera className="h-3.5 w-3.5 text-[#2C4C3B]" />
+            <span>{language === "es" ? "Foto" : "Camera"}</span>
+          </button>
+          <button
+            type="button"
+            id="new-feed-post-btn"
+            onClick={() => openCreateModal("memory")}
+            className="btn-primary px-3 py-1.5 text-xs sm:px-3.5 sm:py-2"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{language === "es" ? "Publicar" : "Post"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Compact Filter Pills (All Memories | Pinned | Favorites) + Search Toggle */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+          {(
+            [
+              {
+                id: "all" as const,
+                label: language === "es" ? "Todos" : "All Memories",
+              },
+              {
+                id: "pinned" as const,
+                label: language === "es" ? "Fijados" : "Pinned",
+              },
+              {
+                id: "favorites" as const,
+                label: language === "es" ? "Favoritos" : "Favorites",
+              },
+            ] as const
+          ).map((tab) => {
+            const active = feedFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFeedFilter(tab.id)}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-[#2C4C3B] text-white"
+                    : "border border-black/[0.08] bg-white text-[#524D47] hover:bg-[#F3EFE8]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+
+          {selectedTag !== "all" && (
             <button
               type="button"
-              id="share-youtube-btn"
-              onClick={() => openCreateModal("youtube")}
-              className="btn-secondary"
+              onClick={() => setSelectedTag("all")}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EAF2ED] px-2.5 py-1 text-xs font-semibold text-[#1F3A2C] cursor-pointer"
             >
-              <PlayCircle className="h-4 w-4 text-[#C45D3E]" />
-              <span>{t.feed.shareVideoButton}</span>
+              <span>#{selectedTag}</span>
+              <X className="h-3 w-3" />
             </button>
-            <button
-              type="button"
-              id="new-feed-post-btn"
-              onClick={() => openCreateModal("memory")}
-              className="btn-primary"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{t.feed.newPostButton}</span>
-            </button>
-          </>
-        }
-      />
+          )}
+        </div>
 
-      {/* Shared Family Goals */}
-      <FamilyGoalsSection
-        goals={familyGoals}
-        posts={posts}
-        onChanged={loadFeed}
-      />
+        <button
+          type="button"
+          onClick={() => setSearchOpen((prev) => !prev)}
+          aria-label={t.common.search}
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition cursor-pointer ${
+            searchOpen || searchQuery
+              ? "border-[#2C4C3B] bg-[#EAF2ED] text-[#2C4C3B]"
+              : "border-black/[0.09] bg-white text-[#524D47]"
+          }`}
+        >
+          <Search className="h-3.5 w-3.5" />
+        </button>
+      </div>
 
-      {/* Search & Filter Controls */}
-      <div className="surface-card space-y-3 rounded-2xl p-4">
+      {/* Expandable Search Input */}
+      {searchOpen && (
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78726A]" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#78726A]" />
           <input
             id="feed-search-input"
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t.memories.searchPlaceholder}
-            className="input-base pl-10"
+            className="input-base py-1.5 pl-9"
           />
         </div>
+      )}
 
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {postTypeFilterOptions.map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setTypeFilter(option)}
-              className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                typeFilter === option
-                  ? "bg-[#1A1816] text-white"
-                  : "bg-[#F1EEE8] text-[#524D47] hover:bg-[#E8E3DA]"
-              }`}
-            >
-              {option === "all" ? t.feed.filterAll : t.feed.postTypes[option]}
-            </button>
-          ))}
-        </div>
+      {/* Collapsible Shared Family Goals */}
+      <FamilyGoalsSection
+        goals={familyGoals}
+        posts={posts}
+        onChanged={loadFeed}
+      />
 
-        {allTags.length > 0 && (
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-black/[0.06] pt-2.5 pb-0.5">
-            <button
-              type="button"
-              onClick={() => setSelectedTag("all")}
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
-                selectedTag === "all"
-                  ? "bg-[#245340] text-white"
-                  : "bg-[#F1EEE8] text-[#524D47] hover:bg-[#E8E3DA]"
-              }`}
-            >
-              {t.memories.allTags}
-            </button>
-            {allTags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() =>
-                  setSelectedTag(selectedTag === tag ? "all" : tag)
-                }
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                  selectedTag === tag
-                    ? "border-[#245340] bg-[#EAF3EE] font-semibold text-[#1B4132]"
-                    : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F4]"
-                }`}
-              >
-                <Tag className="h-2.5 w-2.5" />
-                <span>#{tag}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Chronological Social Feed */}
+      {/* 3. High-Density Memory Cards */}
       {loading ? (
         <SkeletonCards count={2} />
       ) : posts.length === 0 ? (
         <EmptyState
-          icon={<Sparkles className="h-6 w-6" />}
+          compact
+          icon={<Sparkles className="h-5 w-5" />}
           title={t.feed.emptyTitle}
           description={t.feed.emptySubtitle}
           action={
-            <div className="flex flex-wrap justify-center gap-2.5">
+            <div className="flex flex-wrap justify-center gap-2">
               <button
                 type="button"
                 onClick={() => openCreateModal("memory")}
-                className="btn-primary"
+                className="btn-primary py-1.5 text-xs"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
                 <span>{t.feed.newPostButton}</span>
               </button>
               <button
                 type="button"
                 onClick={() => openCreateModal("youtube")}
-                className="btn-secondary"
+                className="btn-secondary py-1.5 text-xs"
               >
-                <PlayCircle className="h-4 w-4 text-[#C45D3E]" />
+                <PlayCircle className="h-3.5 w-3.5 text-[#C45D3E]" />
                 <span>{t.feed.shareVideoButton}</span>
               </button>
             </div>
@@ -644,7 +705,7 @@ export default function FamilyPulseFeedPage() {
           title={t.common.noResults}
         />
       ) : (
-        <div className="mx-auto max-w-2xl space-y-5">
+        <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-3.5">
           {filteredPosts.map((post) => {
             const author = post.author_id
               ? memberMap.get(post.author_id)
@@ -652,6 +713,10 @@ export default function FamilyPulseFeedPage() {
             const authorName = author?.name || t.common.unknownMember;
             const canModify =
               post.author_id === profile.id || isFamilyAdmin;
+            const isPinned =
+              pinnedIds.includes(post.id) ||
+              post.post_type === "milestone" ||
+              Boolean(post.family_goal_id);
 
             const postReactions = reactionsByPost.get(post.id) ?? [];
             const heartCount = postReactions.filter(
@@ -677,92 +742,117 @@ export default function FamilyPulseFeedPage() {
             return (
               <article
                 key={post.id}
-                className="surface-card overflow-hidden rounded-3xl"
+                className="surface-card overflow-hidden rounded-2xl"
               >
-                {/* Author Header */}
-                <div className="flex items-start justify-between gap-3 p-4 pb-3 sm:px-6 sm:pt-5">
-                  <div className="flex min-w-0 items-center gap-3">
+                {/* Compact Author + Timestamp Header */}
+                <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-2 sm:px-4 sm:pt-3">
+                  <div className="flex min-w-0 items-center gap-2">
                     <Avatar
                       src={author?.avatar}
                       name={authorName}
-                      size="md"
+                      size="sm"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#1C1917]">
+                      <p className="truncate text-xs font-bold text-[#1A1816] sm:text-sm">
                         {authorName}
                       </p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#78716C]">
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="h-3 w-3" />
-                          {formatDate(post.activity_date)}
+                      <p className="flex items-center gap-1.5 text-[10.5px] text-[#78726A]">
+                        <span className="inline-flex items-center gap-0.5">
+                          <Calendar className="h-2.5 w-2.5" />
+                          {formatDate(post.activity_date, {
+                            month: "short",
+                            day: "numeric",
+                          })}
                         </span>
-                        <span className="rounded-full bg-[#F4F0EA] px-2 py-0.5 text-[10px] font-semibold text-[#57534E]">
-                          {t.feed.postTypes[post.post_type]}
-                        </span>
-                      </div>
+                        <span>· {t.feed.postTypes[post.post_type]}</span>
+                      </p>
                     </div>
                   </div>
 
-                  {canModify && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(post)}
-                        className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#F3EFE9] hover:text-[#1C1917] cursor-pointer"
-                        aria-label={t.common.edit}
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeletePost(post.id)}
-                        className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#FDF5F3] hover:text-[#C86D51] cursor-pointer"
-                        aria-label={t.common.delete}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => togglePinPost(post.id)}
+                      className={`rounded-lg p-1.5 transition cursor-pointer ${
+                        isPinned
+                          ? "bg-[#EAF2ED] text-[#2C4C3B]"
+                          : "text-[#8A837A] hover:bg-[#F3EFE8]"
+                      }`}
+                      aria-label={language === "es" ? "Fijar" : "Pin"}
+                      title={language === "es" ? "Fijar" : "Pin"}
+                    >
+                      <Pin className="h-3.5 w-3.5" />
+                    </button>
+                    {canModify && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(post)}
+                          className="rounded-lg p-1.5 text-[#78726A] transition hover:bg-[#F3EFE8] hover:text-[#1A1816] cursor-pointer"
+                          aria-label={t.common.edit}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeletePost(post.id)}
+                          className="rounded-lg p-1.5 text-[#78726A] transition hover:bg-[#FDF5F3] hover:text-[#C45D3E] cursor-pointer"
+                          aria-label={t.common.delete}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
-                {/* Milestone Banner */}
+                {/* Milestone Pill */}
                 {post.post_type === "milestone" && (
-                  <div className="mx-4 mb-3 flex items-center gap-2.5 rounded-2xl border border-[#EAD9B0] bg-[#FAF4E6] px-4 py-2.5 text-xs font-semibold text-[#855F1C] sm:mx-6">
-                    <Trophy className="h-4 w-4 shrink-0 text-[#B8862D]" />
-                    <span>
+                  <div className="mx-3 mb-2 flex items-center gap-1.5 rounded-xl bg-[#FAF4E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#855F1C] sm:mx-4">
+                    <Trophy className="h-3.5 w-3.5 shrink-0 text-[#B8862D]" />
+                    <span className="truncate">
                       {post.milestone_label || t.feed.sharedMilestonePrefix}
                     </span>
                   </div>
                 )}
 
-                {/* Title & Reflection */}
-                <div className="px-4 pb-3 sm:px-6">
-                  <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
-                    {post.title}
-                  </h2>
-                  {post.body && (
-                    <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-[#44403C]">
-                      {post.body}
-                    </p>
-                  )}
-                </div>
-
-                {/* Photo Media */}
-                {post.photo_url && (
-                  <div className="w-full overflow-hidden bg-[#EAE4DB]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={post.photo_url}
-                      alt={post.title}
-                      className="max-h-[480px] w-full object-cover"
-                    />
+                {/* High-Density Media + Caption */}
+                {post.photo_url ? (
+                  <div className="px-3 pb-2 sm:px-4">
+                    <div className="overflow-hidden rounded-xl bg-[#EAE4DB]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={post.photo_url}
+                        alt={post.title}
+                        className="max-h-48 w-full object-cover sm:max-h-72"
+                      />
+                    </div>
+                    <h2 className="mt-2 font-display text-sm font-bold tracking-tight text-[#1A1816] sm:text-base">
+                      {post.title}
+                    </h2>
+                    {post.body && (
+                      <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-[#524D47] sm:text-sm">
+                        {post.body}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="px-3 pb-2 sm:px-4">
+                    <h2 className="font-display text-sm font-bold tracking-tight text-[#1A1816] sm:text-base">
+                      {post.title}
+                    </h2>
+                    {post.body && (
+                      <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-[#524D47] sm:text-sm">
+                        {post.body}
+                      </p>
+                    )}
                   </div>
                 )}
 
                 {/* Privacy-Enhanced Embedded YouTube Player */}
                 {embedUrl && (
-                  <div className="px-4 pb-3 sm:px-6">
-                    <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-[#E7E1D8] bg-[#1C1917]">
+                  <div className="px-3 pb-2 sm:px-4">
+                    <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-black/[0.08] bg-[#1A1816]">
                       <iframe
                         src={embedUrl}
                         title={post.title}
@@ -774,12 +864,12 @@ export default function FamilyPulseFeedPage() {
                       />
                     </div>
                     {post.youtube_url && (
-                      <div className="mt-2 flex justify-end">
+                      <div className="mt-1 flex justify-end">
                         <a
                           href={post.youtube_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#78716C] transition hover:text-[#2D5A47]"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#78726A] transition hover:text-[#2C4C3B]"
                         >
                           <span>{t.feed.watchOnYoutube}</span>
                           <ExternalLink className="h-3 w-3" />
@@ -789,15 +879,15 @@ export default function FamilyPulseFeedPage() {
                   </div>
                 )}
 
-                {/* Tags */}
+                {/* Compact Tags */}
                 {post.tags && post.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 px-4 pt-2 sm:px-6">
-                    {post.tags.map((tag) => (
+                  <div className="flex flex-wrap gap-1 px-3 pb-2 sm:px-4">
+                    {post.tags.slice(0, 4).map((tag) => (
                       <button
                         key={tag}
                         type="button"
                         onClick={() => setSelectedTag(tag.toLowerCase())}
-                        className="rounded-full bg-[#FAF8F5] px-2.5 py-0.5 text-[11px] font-medium text-[#57534E] ring-1 ring-[#E7E1D8] transition hover:bg-[#E9F2EE] hover:text-[#234738] cursor-pointer"
+                        className="rounded-full bg-[#FAF8F5] px-2 py-0.5 text-[10.5px] font-medium text-[#524D47] ring-1 ring-black/[0.06] transition hover:bg-[#EAF2ED] hover:text-[#1F3A2C] cursor-pointer"
                       >
                         #{tag}
                       </button>
@@ -805,19 +895,19 @@ export default function FamilyPulseFeedPage() {
                   </div>
                 )}
 
-                {/* Reactions & Comments Footer */}
-                <div className="mt-3 border-t border-[#EFEAE2] px-4 py-3 sm:px-6">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                {/* Compact Reactions & Comments Bar */}
+                <div className="border-t border-black/[0.06] px-3 py-2 sm:px-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() =>
                           void handleToggleReaction(post.id, "heart")
                         }
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
                           hasHearted
-                            ? "border-[#F0CFC4] bg-[#FBF0EC] text-[#C86D51]"
-                            : "border-[#E7E1D8] bg-white text-[#57534E] hover:bg-[#FAF8F5]"
+                            ? "border-[#F0CFC4] bg-[#FBF0EC] text-[#C45D3E]"
+                            : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F5]"
                         }`}
                       >
                         <Heart
@@ -825,10 +915,7 @@ export default function FamilyPulseFeedPage() {
                             hasHearted ? "fill-current" : ""
                           }`}
                         />
-                        <span>{t.feed.heartAction}</span>
-                        {heartCount > 0 && (
-                          <span className="tabular-nums">{heartCount}</span>
-                        )}
+                        <span className="tabular-nums">{heartCount}</span>
                       </button>
 
                       <button
@@ -836,17 +923,14 @@ export default function FamilyPulseFeedPage() {
                         onClick={() =>
                           void handleToggleReaction(post.id, "celebrate")
                         }
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
                           hasCelebrated
                             ? "border-[#EAD9B0] bg-[#FAF4E6] text-[#9E7022]"
-                            : "border-[#E7E1D8] bg-white text-[#57534E] hover:bg-[#FAF8F5]"
+                            : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F5]"
                         }`}
                       >
                         <PartyPopper className="h-3.5 w-3.5" />
-                        <span>{t.feed.celebrateAction}</span>
-                        {celebrateCount > 0 && (
-                          <span className="tabular-nums">{celebrateCount}</span>
-                        )}
+                        <span className="tabular-nums">{celebrateCount}</span>
                       </button>
                     </div>
 
@@ -858,12 +942,10 @@ export default function FamilyPulseFeedPage() {
                           [post.id]: !prev[post.id],
                         }))
                       }
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-[#57534E] transition hover:bg-[#F4F0EA] cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[#524D47] transition hover:bg-[#F3EFE8] cursor-pointer"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
-                      <span>
-                        {postComments.length} {t.feed.commentsLabel}
-                      </span>
+                      <span className="tabular-nums">{postComments.length}</span>
                     </button>
                   </div>
 
@@ -961,7 +1043,7 @@ export default function FamilyPulseFeedPage() {
         </div>
       )}
 
-      {/* Composer Modal (Photo/Memory or YouTube Video) */}
+      {/* Keyboard-Safe Composer Sheet (Photo/Memory or YouTube Video) */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -971,67 +1053,7 @@ export default function FamilyPulseFeedPage() {
           onSubmit={handleSavePost}
           className="box-border w-full max-w-full min-w-0 space-y-2.5"
         >
-          {/* Mode Switcher */}
-          {(!editingPost ||
-            editingPost.post_type === "memory" ||
-            editingPost.post_type === "photo" ||
-            editingPost.post_type === "youtube") && (
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F4F0EA] p-1">
-              <button
-                type="button"
-                onClick={() => setComposerMode("memory")}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  composerMode === "memory"
-                    ? "bg-white text-[#1C1917] shadow-xs"
-                    : "text-[#6B655E]"
-                }`}
-              >
-                <Camera className="h-3.5 w-3.5" />
-                <span>{t.feed.composerMemoryTab}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setComposerMode("youtube")}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  composerMode === "youtube"
-                    ? "bg-white text-[#C86D51] shadow-xs"
-                    : "text-[#6B655E]"
-                }`}
-              >
-                <PlayCircle className="h-3.5 w-3.5" />
-                <span>{t.feed.composerVideoTab}</span>
-              </button>
-            </div>
-          )}
-
-          {composerMode === "youtube" && (
-            <div className="min-w-0">
-              <input
-                id="feed-youtube-url"
-                type="url"
-                required
-                value={youtubeUrl}
-                onChange={(e) => setYoutubeUrl(e.target.value)}
-                placeholder={t.feed.youtubeUrlPlaceholder}
-                aria-label={t.feed.youtubeUrlLabel}
-                className="input-base py-2"
-              />
-              {parsedPreviewVideoId && (
-                <div className="relative mt-2 aspect-video max-h-40 w-full overflow-hidden rounded-xl border border-[#E7E1D8] bg-[#1C1917]">
-                  <iframe
-                    src={
-                      buildYouTubeNoCookieEmbedUrl(parsedPreviewVideoId) ?? ""
-                    }
-                    title={t.feed.youtubePreviewLabel}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="absolute inset-0 h-full w-full border-0"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
+          {/* Text Inputs First (Keyboard-Safe Top Position on iOS) */}
           <div className="min-w-0">
             <input
               id="feed-title-input"
@@ -1046,6 +1068,87 @@ export default function FamilyPulseFeedPage() {
               }
               aria-label={t.memories.titleLabel}
               className="input-base py-2"
+            />
+          </div>
+
+          {composerMode === "youtube" && (
+            <div className="min-w-0">
+              <input
+                id="feed-youtube-url"
+                type="url"
+                required
+                value={youtubeUrl}
+                onChange={(e) => setYoutubeUrl(e.target.value)}
+                placeholder={t.feed.youtubeUrlPlaceholder}
+                aria-label={t.feed.youtubeUrlLabel}
+                className="input-base py-2"
+              />
+              {parsedPreviewVideoId && (
+                <div className="relative mt-2 aspect-video max-h-36 w-full overflow-hidden rounded-xl border border-[#E7E1D8] bg-[#1A1816]">
+                  <iframe
+                    src={
+                      buildYouTubeNoCookieEmbedUrl(parsedPreviewVideoId) ?? ""
+                    }
+                    title={t.feed.youtubePreviewLabel}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="absolute inset-0 h-full w-full border-0"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mode Switcher */}
+          {(!editingPost ||
+            editingPost.post_type === "memory" ||
+            editingPost.post_type === "photo" ||
+            editingPost.post_type === "youtube") && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F3EFE8] p-1">
+              <button
+                type="button"
+                onClick={() => setComposerMode("memory")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  composerMode === "memory"
+                    ? "bg-white text-[#2C4C3B] shadow-xs"
+                    : "text-[#6B655E]"
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{t.feed.composerMemoryTab}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setComposerMode("youtube")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  composerMode === "youtube"
+                    ? "bg-white text-[#C45D3E] shadow-xs"
+                    : "text-[#6B655E]"
+                }`}
+              >
+                <PlayCircle className="h-3.5 w-3.5" />
+                <span>{t.feed.composerVideoTab}</span>
+              </button>
+            </div>
+          )}
+
+          <div className="min-w-0">
+            <textarea
+              id="feed-body-input"
+              rows={2}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder={
+                composerMode === "youtube"
+                  ? t.feed.reflectionPlaceholder
+                  : t.memories.notesPlaceholder
+              }
+              aria-label={
+                composerMode === "youtube"
+                  ? t.feed.reflectionLabel
+                  : t.memories.notesLabel
+              }
+              className="input-base resize-none py-2"
             />
           </div>
 
@@ -1072,26 +1175,6 @@ export default function FamilyPulseFeedPage() {
                 className="input-base py-1.5"
               />
             </div>
-          </div>
-
-          <div className="min-w-0">
-            <textarea
-              id="feed-body-input"
-              rows={2}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder={
-                composerMode === "youtube"
-                  ? t.feed.reflectionPlaceholder
-                  : t.memories.notesPlaceholder
-              }
-              aria-label={
-                composerMode === "youtube"
-                  ? t.feed.reflectionLabel
-                  : t.memories.notesLabel
-              }
-              className="input-base resize-none py-2"
-            />
           </div>
 
           {familyGoals.length > 0 && (
@@ -1136,7 +1219,7 @@ export default function FamilyPulseFeedPage() {
                   <button
                     type="button"
                     onClick={() => setPhotoUrl(null)}
-                    className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-lg bg-[#1C1917]/75 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-xs hover:bg-[#1C1917] cursor-pointer"
+                    className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-lg bg-[#1A1816]/80 px-2 py-1 text-[11px] font-medium text-white hover:bg-[#1A1816] cursor-pointer"
                   >
                     <X className="h-3 w-3" />
                     <span>{t.memories.removePhoto}</span>
@@ -1147,7 +1230,7 @@ export default function FamilyPulseFeedPage() {
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
                   disabled={uploadingPhoto}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#D5CDC1] bg-[#FAF8F5] py-2.5 text-xs font-semibold text-[#57534E] transition hover:border-[#2D5A47] hover:text-[#2D5A47] cursor-pointer disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#D5CDC1] bg-[#FAF8F5] py-2.5 text-xs font-semibold text-[#57534E] transition hover:border-[#2C4C3B] hover:text-[#2C4C3B] cursor-pointer disabled:opacity-60"
                 >
                   {uploadingPhoto ? (
                     <>

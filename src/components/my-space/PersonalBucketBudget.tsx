@@ -66,11 +66,16 @@ function calculateSplit(
   return { tithing, investment, savings, freeToSpend };
 }
 
-export function PersonalBucketBudget() {
-  const { t, formatCurrency, formatDate } = useLanguage();
+export function PersonalBucketBudget({
+  autoOpenIncome = false,
+}: {
+  autoOpenIncome?: boolean;
+} = {}) {
+  const { language, t, formatCurrency, formatDate } = useLanguage();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const { profile } = useFamily();
+  const autoOpenedRef = React.useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<PersonalBudgetSettings>({
@@ -189,6 +194,15 @@ export function PersonalBucketBudget() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadPersonalBudget]);
+
+  useEffect(() => {
+    if (!autoOpenIncome || autoOpenedRef.current || loading) return;
+    autoOpenedRef.current = true;
+    const timer = window.setTimeout(() => {
+      setIncomeOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoOpenIncome, loading]);
 
   const freeToSpendPct = useMemo(
     () =>
@@ -647,7 +661,9 @@ export function PersonalBucketBudget() {
     balance: number;
     icon: React.ComponentType<{ className?: string }>;
     tint: string;
+    barColor: string;
     actionLabel: string;
+    reserves?: number;
   }[] = [
     {
       key: "tithing",
@@ -655,6 +671,7 @@ export function PersonalBucketBudget() {
       balance: balances.tithing,
       icon: HandHeart,
       tint: "bg-[#FAF4E6] text-[#9E7022]",
+      barColor: "#C4943A",
       actionLabel: t.mySpace.budget.quickPayTithing,
     },
     {
@@ -663,6 +680,7 @@ export function PersonalBucketBudget() {
       balance: balances.investment,
       icon: Landmark,
       tint: "bg-[#EBF2F8] text-[#3B6998]",
+      barColor: "#3B6998",
       actionLabel: t.mySpace.budget.quickInvest,
     },
     {
@@ -670,7 +688,8 @@ export function PersonalBucketBudget() {
       pct: settings.savings_pct,
       balance: balances.savings,
       icon: PiggyBank,
-      tint: "bg-[#E9F2EE] text-[#2D5A47]",
+      tint: "bg-[#EAF2ED] text-[#2C4C3B]",
+      barColor: "#2C4C3B",
       actionLabel: t.mySpace.budget.recordDisbursement,
     },
     {
@@ -678,161 +697,191 @@ export function PersonalBucketBudget() {
       pct: freeToSpendPct,
       balance: balances.free_to_spend,
       icon: Wallet,
-      tint: "bg-[#FBF0EC] text-[#C86D51]",
+      tint: "bg-[#FBF0EC] text-[#C45D3E]",
+      barColor: "#C45D3E",
       actionLabel: t.mySpace.budget.quickSpend,
+      reserves: upcomingRecurringTotal,
     },
   ];
 
-  return (
-    <div className="space-y-5">
-      {/* Compact Unified Action Toolbar */}
-      <div className="surface-card flex flex-col justify-between gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-center sm:p-4">
-        <div className="min-w-0">
-          <h2 className="font-display text-base font-bold text-[#1A1816] sm:text-lg">
-            {t.mySpace.budget.heading}
-          </h2>
-          <p className="mt-0.5 text-xs text-[#6B655E]">
-            {t.mySpace.budget.subheading}
-          </p>
-        </div>
+  const reservesLabel = language === "es" ? "Reservas" : "Reserves";
+  const safeToSpendLabel =
+    language === "es" ? "Seguro para gastar" : "Safe to Spend";
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            id="configure-bucket-splits-btn"
-            onClick={openSplitsModal}
-            className="btn-secondary px-3 py-2 text-xs sm:text-sm"
-          >
-            <SlidersHorizontal className="h-4 w-4 text-[#57534E]" />
-            <span>{t.mySpace.budget.configureSplits}</span>
-          </button>
-          <button
-            type="button"
-            id="record-bucket-disbursement-btn"
-            onClick={() => openDisbursementModal("free_to_spend")}
-            className="btn-secondary px-3 py-2 text-xs sm:text-sm"
-          >
-            <ArrowUpRight className="h-4 w-4 text-[#C45D3E]" />
-            <span>{t.mySpace.budget.quickSpend}</span>
-          </button>
-          <button
-            type="button"
-            id="record-personal-income-btn"
-            onClick={() => setIncomeOpen(true)}
-            className="btn-primary px-3.5 py-2 text-xs sm:text-sm"
-          >
-            <ArrowDownLeft className="h-4 w-4" />
-            <span>{t.mySpace.budget.recordIncome}</span>
-          </button>
-        </div>
+  return (
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* Single Horizontal Action Row: + Income | - Expense | Allocation */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          id="record-personal-income-btn"
+          onClick={() => setIncomeOpen(true)}
+          className="btn-primary px-2.5 py-2 text-xs sm:text-sm"
+        >
+          <ArrowDownLeft className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            {language === "es" ? "+ Ingreso" : "+ Income"}
+          </span>
+        </button>
+        <button
+          type="button"
+          id="record-bucket-disbursement-btn"
+          onClick={() => openDisbursementModal("free_to_spend")}
+          className="btn-secondary px-2.5 py-2 text-xs sm:text-sm"
+        >
+          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#C45D3E]" />
+          <span className="truncate">
+            {language === "es" ? "- Gasto" : "- Expense"}
+          </span>
+        </button>
+        <button
+          type="button"
+          id="configure-bucket-splits-btn"
+          onClick={openSplitsModal}
+          className="btn-secondary px-2.5 py-2 text-xs sm:text-sm"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#2C4C3B]" />
+          <span className="truncate">
+            {language === "es" ? "Reparto" : "Allocation"}
+          </span>
+        </button>
       </div>
 
-      {/* Four Running Bucket Balance Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Safe-to-Spend Hero Card + Live 4-Bucket Multi-Color Stacked Progress Bar */}
+      <section className="surface-card rounded-2xl p-3 sm:p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-bold tracking-[0.08em] text-[#78726A] uppercase">
+              {safeToSpendLabel} · {t.mySpace.budget.buckets.free_to_spend}
+            </p>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <p
+                className={`font-display text-2xl font-bold tracking-tight tabular-nums sm:text-3xl ${
+                  netAfterRecurring < 0 ? "text-[#C45D3E]" : "text-[#2C4C3B]"
+                }`}
+              >
+                {formatCurrency(netAfterRecurring)}
+              </p>
+              <span className="text-[11px] font-medium tabular-nums text-[#78726A]">
+                {reservesLabel}: -{formatCurrency(upcomingRecurringTotal)}
+              </span>
+            </div>
+          </div>
+
+          {dueAutoBills.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => void handleApplyDueAutoBills()}
+              disabled={applyingAllAuto}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EAF2ED] px-2.5 py-1 text-[11px] font-semibold text-[#1F3A2C] transition hover:bg-[#DCE9E1] cursor-pointer disabled:opacity-60"
+            >
+              {applyingAllAuto ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3 w-3" />
+              )}
+              <span>
+                {language === "es" ? "Aplicar" : "Apply"} ({dueAutoBills.length})
+              </span>
+            </button>
+          ) : (
+            <span className="shrink-0 rounded-full bg-[#F3EFE8] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#524D47]">
+              {formatCurrency(balances.free_to_spend)}
+            </span>
+          )}
+        </div>
+
+        {/* Multi-Color Stacked Allocation Bar */}
+        <div className="mt-2.5">
+          <div
+            className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#EFECE6]"
+            role="img"
+            aria-label={t.mySpace.budget.splitsModalTitle}
+          >
+            {bucketCards.map((b) => (
+              <div
+                key={b.key}
+                style={{
+                  width: `${Math.max(0, b.pct)}%`,
+                  backgroundColor: b.barColor,
+                }}
+                className="h-full transition-all duration-300 first:rounded-l-full last:rounded-r-full"
+                title={`${t.mySpace.budget.buckets[b.key]} ${b.pct}%`}
+              />
+            ))}
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10.5px] font-medium text-[#524D47]">
+            {bucketCards.map((b) => (
+              <span
+                key={b.key}
+                className="inline-flex items-center gap-1 tabular-nums"
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: b.barColor }}
+                />
+                <span className="truncate">
+                  {t.mySpace.budget.buckets[b.key]} {b.pct}%
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 2x2 Strategic Bucket Grid */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         {bucketCards.map((card) => {
           const Icon = card.icon;
           return (
-            <div
+            <button
               key={card.key}
-              className="surface-card flex flex-col justify-between rounded-2xl p-5"
+              type="button"
+              onClick={() => openDisbursementModal(card.key)}
+              className="surface-interactive flex flex-col justify-between rounded-2xl p-3 text-left sm:p-3.5 cursor-pointer"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5">
                   <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${card.tint}`}
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg ${card.tint}`}
                   >
-                    <Icon className="h-4.5 w-4.5" />
+                    <Icon className="h-3.5 w-3.5" />
                   </span>
-                  <span className="rounded-full bg-[#F4F0EA] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[#57534E]">
+                  <span className="rounded-full bg-[#F3EFE8] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#524D47]">
                     {card.pct}%
                   </span>
                 </div>
 
-                <h3 className="mt-3 font-display text-sm font-bold text-[#1C1917]">
+                <h3 className="mt-2 truncate font-display text-xs font-bold text-[#1A1816] sm:text-sm">
                   {t.mySpace.budget.buckets[card.key]}
                 </h3>
-                <p className="text-[11px] text-[#78716C]">
-                  {t.mySpace.budget.bucketDescriptions[card.key]}
-                </p>
 
                 <p
-                  className={`mt-3 font-display text-2xl font-bold tabular-nums ${
-                    card.balance < 0 ? "text-[#C86D51]" : "text-[#1C1917]"
+                  className={`mt-0.5 font-display text-lg font-bold tracking-tight tabular-nums sm:text-xl ${
+                    card.balance < 0 ? "text-[#C45D3E]" : "text-[#1A1816]"
                   }`}
                 >
                   {formatCurrency(card.balance)}
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => openDisbursementModal(card.key)}
-                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E7E1D8] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#1C1917] transition hover:bg-[#F3EFE9] cursor-pointer"
-              >
-                <ArrowUpRight className="h-3.5 w-3.5 text-[#78716C]" />
-                <span>{card.actionLabel}</span>
-              </button>
-            </div>
+              <div className="mt-2 flex items-center justify-between gap-1 border-t border-black/[0.05] pt-1.5 text-[10.5px]">
+                {card.key === "free_to_spend" ? (
+                  <span className="truncate font-medium tabular-nums text-[#C45D3E]">
+                    {reservesLabel}: {formatCurrency(upcomingRecurringTotal)}
+                  </span>
+                ) : (
+                  <span className="truncate font-medium text-[#78726A]">
+                    {card.actionLabel}
+                  </span>
+                )}
+                <ArrowUpRight className="h-3 w-3 shrink-0 text-[#8A837A]" />
+              </div>
+            </button>
           );
         })}
       </div>
-
-      {/* Free to Spend vs. Recurring Bills Summary */}
-      <section className="surface-card rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-bold text-[#1C1917]">
-            {t.mySpace.budget.freeToSpendSummaryTitle}
-          </h3>
-          {dueAutoBills.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleApplyDueAutoBills()}
-              disabled={applyingAllAuto}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#E9F2EE] px-3 py-1.5 text-xs font-semibold text-[#234738] transition hover:bg-[#D8EAE2] cursor-pointer disabled:opacity-60"
-            >
-              {applyingAllAuto ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              <span>
-                {t.mySpace.budget.applyDueAutoBills} ({dueAutoBills.length})
-              </span>
-            </button>
-          )}
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-[#EFEAE2] bg-[#FAF8F5] p-3.5">
-            <p className="text-xs font-medium text-[#6B655E]">
-              {t.mySpace.budget.currentFreeToSpend}
-            </p>
-            <p className="mt-1 font-display text-xl font-bold tabular-nums text-[#1C1917]">
-              {formatCurrency(balances.free_to_spend)}
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#EFEAE2] bg-[#FAF8F5] p-3.5">
-            <p className="text-xs font-medium text-[#6B655E]">
-              {t.mySpace.budget.upcomingRecurringTotal}
-            </p>
-            <p className="mt-1 font-display text-xl font-bold tabular-nums text-[#C86D51]">
-              -{formatCurrency(upcomingRecurringTotal)}
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#D4E3DC] bg-[#F4FAF7] p-3.5">
-            <p className="text-xs font-semibold text-[#234738]">
-              {t.mySpace.budget.netAfterRecurring}
-            </p>
-            <p
-              className={`mt-1 font-display text-xl font-bold tabular-nums ${
-                netAfterRecurring >= 0 ? "text-[#2D5A47]" : "text-[#C86D51]"
-              }`}
-            >
-              {formatCurrency(netAfterRecurring)}
-            </p>
-          </div>
-        </div>
-      </section>
 
       {/* Recurring Expenses & Ledger Grid */}
       <div className="grid gap-6 lg:grid-cols-12">
@@ -1201,27 +1250,10 @@ export function PersonalBucketBudget() {
       >
         <form
           onSubmit={handleSaveIncome}
-          className="box-border w-full max-w-full min-w-0 space-y-4"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
-          <div className="min-w-0">
-            <label
-              htmlFor="personal-income-source"
-              className="mb-1 block text-xs font-semibold text-[#57534E]"
-            >
-              {t.mySpace.budget.incomeSourceLabel}
-            </label>
-            <input
-              id="personal-income-source"
-              type="text"
-              required
-              value={incomeSource}
-              onChange={(e) => setIncomeSource(e.target.value)}
-              placeholder={t.mySpace.budget.incomeSourcePlaceholder}
-              className="input-base"
-            />
-          </div>
-
-          <div className="grid w-full max-w-full grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Text/Amount Inputs at Top (iOS Keyboard Safe) */}
+          <div className="grid w-full max-w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="min-w-0">
               <label
                 htmlFor="personal-income-amount"
@@ -1232,16 +1264,78 @@ export function PersonalBucketBudget() {
               <input
                 id="personal-income-amount"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
                 value={incomeAmount}
                 onChange={(e) => setIncomeAmount(e.target.value)}
                 placeholder="0.00"
-                className="input-base tabular-nums"
+                className="input-base font-display font-bold tabular-nums"
               />
             </div>
 
+            <div className="min-w-0">
+              <label
+                htmlFor="personal-income-source"
+                className="mb-1 block text-xs font-semibold text-[#57534E]"
+              >
+                {t.mySpace.budget.incomeSourceLabel}
+              </label>
+              <input
+                id="personal-income-source"
+                type="text"
+                required
+                value={incomeSource}
+                onChange={(e) => setIncomeSource(e.target.value)}
+                placeholder={t.mySpace.budget.incomeSourcePlaceholder}
+                className="input-base"
+              />
+            </div>
+          </div>
+
+          {/* Live 4-Bucket Dollar Split Preview */}
+          <div className="rounded-xl border border-[#ECE7DE] bg-[#FAF8F5] p-3">
+            <p className="text-[10.5px] font-bold tracking-[0.08em] text-[#78726A] uppercase">
+              {t.mySpace.budget.splitPreviewTitle}
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs">
+              <div className="flex items-center justify-between gap-1 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-black/[0.06]">
+                <span className="truncate text-[#524D47]">
+                  {t.mySpace.budget.buckets.tithing} ({settings.tithing_pct}%)
+                </span>
+                <strong className="shrink-0 tabular-nums text-[#9E7022]">
+                  {formatCurrency(liveIncomeSplit.tithing)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-1 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-black/[0.06]">
+                <span className="truncate text-[#524D47]">
+                  {t.mySpace.budget.buckets.investment} ({settings.investment_pct}%)
+                </span>
+                <strong className="shrink-0 tabular-nums text-[#3B6998]">
+                  {formatCurrency(liveIncomeSplit.investment)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-1 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-black/[0.06]">
+                <span className="truncate text-[#524D47]">
+                  {t.mySpace.budget.buckets.savings} ({settings.savings_pct}%)
+                </span>
+                <strong className="shrink-0 tabular-nums text-[#2C4C3B]">
+                  {formatCurrency(liveIncomeSplit.savings)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-1 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-black/[0.06]">
+                <span className="truncate text-[#524D47]">
+                  {t.mySpace.budget.buckets.free_to_spend} ({freeToSpendPct}%)
+                </span>
+                <strong className="shrink-0 tabular-nums text-[#C45D3E]">
+                  {formatCurrency(liveIncomeSplit.freeToSpend)}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid w-full max-w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="min-w-0">
               <label
                 htmlFor="personal-income-date"
@@ -1258,70 +1352,28 @@ export function PersonalBucketBudget() {
                 className="input-base w-full min-w-0 max-w-full box-border"
               />
             </div>
-          </div>
 
-          {/* Live Split Preview */}
-          <div className="rounded-xl border border-[#EFEAE2] bg-[#FAF8F5] p-3.5">
-            <p className="text-[11px] font-semibold tracking-wider text-[#6B655E] uppercase">
-              {t.mySpace.budget.splitPreviewTitle}
-            </p>
-            <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
-              <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-2 ring-1 ring-[#EFEAE2]">
-                <span className="text-[#57534E]">
-                  {t.mySpace.budget.buckets.tithing} ({settings.tithing_pct}%)
+            <div className="min-w-0">
+              <label
+                htmlFor="personal-income-notes"
+                className="mb-1 block text-xs font-semibold text-[#57534E]"
+              >
+                {t.budget.descriptionLabel}{" "}
+                <span className="font-normal text-[#A8A29E]">
+                  ({t.common.optional})
                 </span>
-                <strong className="tabular-nums text-[#855F1C]">
-                  {formatCurrency(liveIncomeSplit.tithing)}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-2 ring-1 ring-[#EFEAE2]">
-                <span className="text-[#57534E]">
-                  {t.mySpace.budget.buckets.investment} (
-                  {settings.investment_pct}%)
-                </span>
-                <strong className="tabular-nums text-[#284D72]">
-                  {formatCurrency(liveIncomeSplit.investment)}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-2 ring-1 ring-[#EFEAE2]">
-                <span className="text-[#57534E]">
-                  {t.mySpace.budget.buckets.savings} ({settings.savings_pct}%)
-                </span>
-                <strong className="tabular-nums text-[#234738]">
-                  {formatCurrency(liveIncomeSplit.savings)}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-2 ring-1 ring-[#EFEAE2]">
-                <span className="text-[#57534E]">
-                  {t.mySpace.budget.buckets.free_to_spend} ({freeToSpendPct}%)
-                </span>
-                <strong className="tabular-nums text-[#9A4B33]">
-                  {formatCurrency(liveIncomeSplit.freeToSpend)}
-                </strong>
-              </div>
+              </label>
+              <input
+                id="personal-income-notes"
+                type="text"
+                value={incomeNotes}
+                onChange={(e) => setIncomeNotes(e.target.value)}
+                className="input-base"
+              />
             </div>
           </div>
 
-          <div className="min-w-0">
-            <label
-              htmlFor="personal-income-notes"
-              className="mb-1 block text-xs font-semibold text-[#57534E]"
-            >
-              {t.budget.descriptionLabel}{" "}
-              <span className="font-normal text-[#A8A29E]">
-                ({t.common.optional})
-              </span>
-            </label>
-            <input
-              id="personal-income-notes"
-              type="text"
-              value={incomeNotes}
-              onChange={(e) => setIncomeNotes(e.target.value)}
-              className="input-base"
-            />
-          </div>
-
-          <div className="grid w-full max-w-full grid-cols-2 gap-2.5 pt-2 sm:flex sm:items-center sm:justify-end">
+          <div className="grid w-full max-w-full grid-cols-2 gap-2.5 pt-1 sm:flex sm:items-center sm:justify-end">
             <button
               type="button"
               onClick={() => setIncomeOpen(false)}
@@ -1348,59 +1400,28 @@ export function PersonalBucketBudget() {
       >
         <form
           onSubmit={handleSaveTransaction}
-          className="box-border w-full max-w-full min-w-0 space-y-4"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
-          <div className="min-w-0">
-            <label
-              htmlFor="bucket-tx-bucket"
-              className="mb-1 block text-xs font-semibold text-[#57534E]"
-            >
-              {t.mySpace.budget.disbursementBucketLabel}
-            </label>
-            <select
-              id="bucket-tx-bucket"
-              value={txBucket}
-              onChange={(e) => setTxBucket(e.target.value as PersonalBucket)}
-              className="input-base"
-            >
-              <option value="tithing">
-                {t.mySpace.budget.buckets.tithing} (
-                {formatCurrency(balances.tithing)})
-              </option>
-              <option value="investment">
-                {t.mySpace.budget.buckets.investment} (
-                {formatCurrency(balances.investment)})
-              </option>
-              <option value="savings">
-                {t.mySpace.budget.buckets.savings} (
-                {formatCurrency(balances.savings)})
-              </option>
-              <option value="free_to_spend">
-                {t.mySpace.budget.buckets.free_to_spend} (
-                {formatCurrency(balances.free_to_spend)})
-              </option>
-            </select>
-          </div>
+          {/* Text & Amount Inputs at Top (iOS Keyboard Safe) */}
+          <div className="grid w-full max-w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="min-w-0">
+              <label
+                htmlFor="bucket-tx-title"
+                className="mb-1 block text-xs font-semibold text-[#57534E]"
+              >
+                {t.mySpace.budget.disbursementTitleLabel}
+              </label>
+              <input
+                id="bucket-tx-title"
+                type="text"
+                required
+                value={txTitle}
+                onChange={(e) => setTxTitle(e.target.value)}
+                placeholder={t.mySpace.budget.disbursementTitlePlaceholder}
+                className="input-base"
+              />
+            </div>
 
-          <div className="min-w-0">
-            <label
-              htmlFor="bucket-tx-title"
-              className="mb-1 block text-xs font-semibold text-[#57534E]"
-            >
-              {t.mySpace.budget.disbursementTitleLabel}
-            </label>
-            <input
-              id="bucket-tx-title"
-              type="text"
-              required
-              value={txTitle}
-              onChange={(e) => setTxTitle(e.target.value)}
-              placeholder={t.mySpace.budget.disbursementTitlePlaceholder}
-              className="input-base"
-            />
-          </div>
-
-          <div className="grid w-full max-w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="min-w-0">
               <label
                 htmlFor="bucket-tx-amount"
@@ -1411,6 +1432,7 @@ export function PersonalBucketBudget() {
               <input
                 id="bucket-tx-amount"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
@@ -1420,26 +1442,57 @@ export function PersonalBucketBudget() {
                 className="input-base tabular-nums"
               />
             </div>
+          </div>
 
-            <div className="min-w-0">
-              <label
-                htmlFor="bucket-tx-date"
-                className="mb-1 block text-xs font-semibold text-[#57534E]"
-              >
-                {t.budget.dateLabel}
-              </label>
-              <input
-                id="bucket-tx-date"
-                type="date"
-                required
-                value={txDate}
-                onChange={(e) => setTxDate(e.target.value)}
-                className="input-base w-full min-w-0 max-w-full box-border"
-              />
+          {/* Interactive 2x2 Bucket Selector */}
+          <div className="min-w-0">
+            <span className="mb-1 block text-xs font-semibold text-[#57534E]">
+              {t.mySpace.budget.disbursementBucketLabel}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {bucketCards.map((b) => {
+                const selected = txBucket === b.key;
+                return (
+                  <button
+                    key={b.key}
+                    type="button"
+                    onClick={() => setTxBucket(b.key)}
+                    className={`flex items-center justify-between gap-1 rounded-xl border px-2.5 py-2 text-left text-xs transition cursor-pointer ${
+                      selected
+                        ? "border-[#2C4C3B] bg-[#EAF2ED] font-semibold text-[#1F3A2C]"
+                        : "border-[#E7E1D8] bg-[#FAF8F5] text-[#524D47]"
+                    }`}
+                  >
+                    <span className="truncate">
+                      {t.mySpace.budget.buckets[b.key]}
+                    </span>
+                    <span className="shrink-0 font-bold tabular-nums">
+                      {formatCurrency(b.balance)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="grid w-full max-w-full grid-cols-2 gap-2.5 pt-2 sm:flex sm:items-center sm:justify-end">
+          <div className="min-w-0">
+            <label
+              htmlFor="bucket-tx-date"
+              className="mb-1 block text-xs font-semibold text-[#57534E]"
+            >
+              {t.budget.dateLabel}
+            </label>
+            <input
+              id="bucket-tx-date"
+              type="date"
+              required
+              value={txDate}
+              onChange={(e) => setTxDate(e.target.value)}
+              className="input-base w-full min-w-0 max-w-full box-border"
+            />
+          </div>
+
+          <div className="grid w-full max-w-full grid-cols-2 gap-2.5 pt-1 sm:flex sm:items-center sm:justify-end">
             <button
               type="button"
               onClick={() => setTxOpen(false)}
@@ -1458,7 +1511,7 @@ export function PersonalBucketBudget() {
         </form>
       </Modal>
 
-      {/* Modal 4: Add / Edit Recurring Expense */}
+      {/* Modal 4: Add / Edit Recurring Expense (with 7-Column Tap Grid 1–31 for Day of Month) */}
       <Modal
         open={recurringOpen}
         onClose={() => setRecurringOpen(false)}
@@ -1470,27 +1523,28 @@ export function PersonalBucketBudget() {
       >
         <form
           onSubmit={handleSaveRecurring}
-          className="box-border w-full max-w-full min-w-0 space-y-4"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
-          <div className="min-w-0">
-            <label
-              htmlFor="recurring-title-input"
-              className="mb-1 block text-xs font-semibold text-[#57534E]"
-            >
-              {t.mySpace.budget.recurringNameLabel}
-            </label>
-            <input
-              id="recurring-title-input"
-              type="text"
-              required
-              value={recTitle}
-              onChange={(e) => setRecTitle(e.target.value)}
-              placeholder={t.mySpace.budget.recurringNamePlaceholder}
-              className="input-base"
-            />
-          </div>
+          {/* Text & Amount Inputs at Top (iOS Keyboard Safe) */}
+          <div className="grid w-full max-w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="min-w-0">
+              <label
+                htmlFor="recurring-title-input"
+                className="mb-1 block text-xs font-semibold text-[#57534E]"
+              >
+                {t.mySpace.budget.recurringNameLabel}
+              </label>
+              <input
+                id="recurring-title-input"
+                type="text"
+                required
+                value={recTitle}
+                onChange={(e) => setRecTitle(e.target.value)}
+                placeholder={t.mySpace.budget.recurringNamePlaceholder}
+                className="input-base"
+              />
+            </div>
 
-          <div className="grid w-full max-w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="min-w-0">
               <label
                 htmlFor="recurring-amount-input"
@@ -1501,6 +1555,7 @@ export function PersonalBucketBudget() {
               <input
                 id="recurring-amount-input"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
@@ -1510,70 +1565,88 @@ export function PersonalBucketBudget() {
                 className="input-base tabular-nums"
               />
             </div>
-
-            <div className="min-w-0">
-              <label
-                htmlFor="recurring-day-input"
-                className="mb-1 block text-xs font-semibold text-[#57534E]"
-              >
-                {t.mySpace.budget.billingDayLabel}
-              </label>
-              <input
-                id="recurring-day-input"
-                type="number"
-                min={1}
-                max={31}
-                required
-                value={recBillingDay}
-                onChange={(e) => setRecBillingDay(e.target.value)}
-                className="input-base tabular-nums"
-              />
-            </div>
           </div>
 
+          {/* Compact Frequency Selector */}
           <div className="min-w-0">
-            <label
-              htmlFor="recurring-frequency-select"
-              className="mb-1 block text-xs font-semibold text-[#57534E]"
-            >
+            <span className="mb-1 block text-xs font-semibold text-[#57534E]">
               {t.mySpace.budget.frequencyLabel}
-            </label>
-            <select
-              id="recurring-frequency-select"
-              value={recFrequency}
-              onChange={(e) =>
-                setRecFrequency(e.target.value as RecurringFrequency)
-              }
-              className="input-base"
-            >
+            </span>
+            <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-[#F3EFE8] p-1">
               {(
                 ["monthly", "biweekly", "weekly", "yearly"] as RecurringFrequency[]
               ).map((freq) => (
-                <option key={freq} value={freq}>
+                <button
+                  key={freq}
+                  type="button"
+                  onClick={() => setRecFrequency(freq)}
+                  className={`rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                    recFrequency === freq
+                      ? "bg-white text-[#2C4C3B] shadow-xs"
+                      : "text-[#6B655E]"
+                  }`}
+                >
                   {t.mySpace.budget.frequencies[freq]}
-                </option>
+                </button>
               ))}
-            </select>
+            </div>
           </div>
 
-          <label className="flex items-start gap-2.5 rounded-xl border border-[#EFEAE2] bg-[#FAF8F5] p-3 cursor-pointer">
+          {/* 7-Column Tap Grid (1–31) — Never Opens Keyboard on iOS */}
+          <div className="min-w-0">
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#57534E]">
+                {t.mySpace.budget.billingDayLabel}
+              </span>
+              <span className="rounded-full bg-[#EAF2ED] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#1F3A2C]">
+                {t.mySpace.budget.dueDayPrefix} {recBillingDay}
+              </span>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label={t.mySpace.budget.billingDayLabel}
+              className="grid grid-cols-7 gap-1 rounded-xl border border-[#ECE7DE] bg-[#FAF8F5] p-1.5"
+            >
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
+                const selected = Number(recBillingDay) === day;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setRecBillingDay(String(day))}
+                    className={`flex h-7 w-full items-center justify-center rounded-lg text-xs font-semibold tabular-nums transition cursor-pointer ${
+                      selected
+                        ? "bg-[#2C4C3B] text-white shadow-xs"
+                        : "bg-white text-[#524D47] hover:bg-[#EAF2ED] hover:text-[#1F3A2C]"
+                    }`}
+                  >
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <label className="flex items-start gap-2.5 rounded-xl border border-[#EFEAE2] bg-[#FAF8F5] p-2.5 cursor-pointer">
             <input
               type="checkbox"
               checked={recAutoApply}
               onChange={(e) => setRecAutoApply(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#D5CDC1] accent-[#2D5A47]"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#D5CDC1] accent-[#2C4C3B]"
             />
             <span className="min-w-0 text-xs">
-              <span className="block font-semibold text-[#1C1917]">
+              <span className="block font-semibold text-[#1A1816]">
                 {t.mySpace.budget.autoApplyLabel}
               </span>
-              <span className="mt-0.5 block text-[#6B655E]">
+              <span className="mt-0.5 block text-[11px] text-[#6B655E]">
                 {t.mySpace.budget.autoApplyHint}
               </span>
             </span>
           </label>
 
-          <div className="grid w-full max-w-full grid-cols-2 gap-2.5 pt-2 sm:flex sm:items-center sm:justify-end">
+          <div className="grid w-full max-w-full grid-cols-2 gap-2.5 pt-1 sm:flex sm:items-center sm:justify-end">
             <button
               type="button"
               onClick={() => setRecurringOpen(false)}

@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Edit3,
-  List,
   Loader2,
   Lock,
   Plus,
@@ -21,12 +22,15 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
 import { Modal } from "@/components/ui/Modal";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
-import { COLOR_SWATCHES, resolveCategoryColor } from "@/lib/constants";
+import {
+  COLOR_SWATCHES,
+  getMemberColor,
+  resolveCategoryColor,
+} from "@/lib/constants";
 import type {
   CalendarEvent,
   CalendarRecurrenceRule,
@@ -200,19 +204,21 @@ function expandEventsForRange(
 }
 
 export default function CalendarPage() {
-  const { t, tv, locale, formatDate, formatTime } = useLanguage();
+  const { language, t, tv, locale, formatDate, formatTime } = useLanguage();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
-  const { profile, activeFamily, loadingFamilies } = useFamily();
+  const { profile, activeFamily, members, loadingFamilies } = useFamily();
+  const autoOpenedNewRef = useRef(false);
 
   const today = useMemo(() => new Date(), []);
-  const [viewMode, setViewMode] = useState<"month" | "agenda">("month");
+  const [expandedMonth, setExpandedMonth] = useState(false);
   const [currentMonth, setCurrentMonth] = useState<Date>(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );
   const [selectedDayKey, setSelectedDayKey] = useState<string>(() =>
     toDateKey(today)
   );
+  const [memberFilter, setMemberFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [visibilityFilter, setVisibilityFilter] = useState<
     "all" | CalendarVisibility
@@ -320,10 +326,35 @@ export default function CalendarPage() {
     [categoryColorMap]
   );
 
+  const orderedMemberIds = useMemo(
+    () => members.map((m) => m.user_id),
+    [members]
+  );
+
+  const memberMap = useMemo(
+    () =>
+      new Map(
+        members.map((m) => [
+          m.user_id,
+          {
+            name: m.profile?.full_name || m.profile?.email || t.common.unknownMember,
+            firstName:
+              (m.profile?.full_name || m.profile?.email || t.common.unknownMember)
+                .split(" ")[0] || t.common.unknownMember,
+          },
+        ])
+      ),
+    [members, t.common.unknownMember]
+  );
+
   // Expand recurring events across displayed month grid range
   const expandedOccurrences = useMemo(() => {
     const all = expandEventsForRange(events, rangeBounds.start, rangeBounds.end);
     return all.filter(({ event }) => {
+      if (memberFilter !== "all") {
+        const ownerId = event.assigned_to || event.created_by;
+        if (ownerId !== memberFilter) return false;
+      }
       if (
         categoryFilter !== "all" &&
         event.category.toLowerCase() !== categoryFilter.toLowerCase()
@@ -336,17 +367,7 @@ export default function CalendarPage() {
       }
       return true;
     });
-  }, [events, rangeBounds, categoryFilter, visibilityFilter]);
-
-  const monthAgendaOccurrences = useMemo(() => {
-    const year = currentMonth.getFullYear();
-    const month = currentMonth.getMonth();
-    const monthStart = new Date(year, month, 1, 0, 0, 0);
-    const monthEnd = new Date(year, month + 1, 0, 23, 59, 59);
-    return expandedOccurrences.filter(
-      (occ) => occ.end >= monthStart && occ.start <= monthEnd
-    );
-  }, [expandedOccurrences, currentMonth]);
+  }, [events, rangeBounds, memberFilter, categoryFilter, visibilityFilter]);
 
   const occurrencesByDay = useMemo(() => {
     const map = new Map<string, CalendarOccurrence[]>();
@@ -397,33 +418,87 @@ export default function CalendarPage() {
     return days;
   }, [currentMonth]);
 
-  const openCreateModal = (dateKey?: string) => {
-    setEditingEvent(null);
-    setTitle("");
-    setDescription("");
-    setCategory(categories[0]?.name ?? "Family");
-    setVisibility("family");
-    setRecurrenceRule("none");
-    setShareToFeed(false);
+  // Compact 7-day Sun–Sat week strip anchored around selectedDayKey
+  const weekStripDays = useMemo(() => {
+    const [y, m, d] = selectedDayKey.split("-").map(Number);
+    const anchor = new Date(y, m - 1, d);
+    const sunday = new Date(
+      anchor.getFullYear(),
+      anchor.getMonth(),
+      anchor.getDate() - anchor.getDay()
+    );
+    const list: { date: Date; key: string; inMonth: boolean }[] = [];
+    for (let i = 0; i < 7; i++) {
+      const dayDate = new Date(
+        sunday.getFullYear(),
+        sunday.getMonth(),
+        sunday.getDate() + i
+      );
+      list.push({
+        date: dayDate,
+        key: toDateKey(dayDate),
+        inMonth: dayDate.getMonth() === currentMonth.getMonth(),
+      });
+    }
+    return list;
+  }, [selectedDayKey, currentMonth]);
 
-    const baseDate = dateKey
-      ? (() => {
-          const [y, m, d] = dateKey.split("-").map(Number);
-          return new Date(y, m - 1, d, 10, 0);
-        })()
-      : new Date(
-          today.getFullYear(),
-          today.getMonth(),
-          today.getDate(),
-          10,
-          0
-        );
-    const endDate = new Date(baseDate.getTime() + 60 * 60 * 1000);
-    setStartTime(toLocalDateTimeInput(baseDate));
-    setEndTime(toLocalDateTimeInput(endDate));
-    setRecurrenceDays([baseDate.getDay()]);
-    setModalOpen(true);
+  const shiftWeek = (deltaWeeks: number) => {
+    const [y, m, d] = selectedDayKey.split("-").map(Number);
+    const next = new Date(y, m - 1, d + deltaWeeks * 7);
+    setSelectedDayKey(toDateKey(next));
+    if (
+      next.getMonth() !== currentMonth.getMonth() ||
+      next.getFullYear() !== currentMonth.getFullYear()
+    ) {
+      setCurrentMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+    }
   };
+
+  const openCreateModal = useCallback(
+    (dateKey?: string) => {
+      setEditingEvent(null);
+      setTitle("");
+      setDescription("");
+      setCategory(categories[0]?.name ?? "Family");
+      setVisibility("family");
+      setRecurrenceRule("none");
+      setShareToFeed(false);
+
+      const baseDate = dateKey
+        ? (() => {
+            const [y, m, d] = dateKey.split("-").map(Number);
+            return new Date(y, m - 1, d, 10, 0);
+          })()
+        : new Date(
+            today.getFullYear(),
+            today.getMonth(),
+            today.getDate(),
+            10,
+            0
+          );
+      const endDate = new Date(baseDate.getTime() + 60 * 60 * 1000);
+      setStartTime(toLocalDateTimeInput(baseDate));
+      setEndTime(toLocalDateTimeInput(endDate));
+      setRecurrenceDays([baseDate.getDay()]);
+      setModalOpen(true);
+    },
+    [categories, today]
+  );
+
+  useEffect(() => {
+    if (autoOpenedNewRef.current || !activeFamily || loadingFamilies) return;
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("new") === "1"
+    ) {
+      autoOpenedNewRef.current = true;
+      const timer = window.setTimeout(() => {
+        openCreateModal(selectedDayKey);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [activeFamily, loadingFamilies, openCreateModal, selectedDayKey]);
 
   const openEditModal = (event: CalendarEvent) => {
     setEditingEvent(event);
@@ -645,74 +720,67 @@ export default function CalendarPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title={t.calendar.title}
-        subtitle={t.calendar.subtitle}
-        actions={
-          <>
-            <button
-              type="button"
-              id="manage-calendar-categories-btn"
-              onClick={() => setCatModalOpen(true)}
-              className="btn-secondary text-xs sm:text-sm"
-            >
-              <Tag className="h-4 w-4 text-[#245340]" />
-              <span>{tv.calendarExt.manageCategories}</span>
-            </button>
-            <button
-              type="button"
-              id="new-calendar-event-btn"
-              onClick={() => openCreateModal(selectedDayKey)}
-              className="btn-primary text-xs sm:text-sm"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{t.calendar.newEvent}</span>
-            </button>
-          </>
-        }
-      />
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* 1. Single-Row Header: Month Year + Nav + Categories + + Event */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() =>
+              expandedMonth
+                ? setCurrentMonth(
+                    new Date(
+                      currentMonth.getFullYear(),
+                      currentMonth.getMonth() - 1,
+                      1
+                    )
+                  )
+                : shiftWeek(-1)
+            }
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-black/[0.08] bg-white text-[#524D47] transition hover:bg-[#F3EFE8] cursor-pointer"
+            aria-label="Previous"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
 
-      {/* Controls Bar */}
-      <div className="surface-card space-y-3 rounded-2xl p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Month Navigation */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setCurrentMonth(
-                  new Date(
-                    currentMonth.getFullYear(),
-                    currentMonth.getMonth() - 1,
-                    1
-                  )
-                )
-              }
-              className="rounded-xl border border-[#DFD8CE] bg-white p-2 text-[#57534E] transition hover:bg-[#F5F2EC] cursor-pointer"
-              aria-label="Previous month"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <h2 className="min-w-[140px] text-center font-display text-sm font-bold capitalize text-[#1C1917] sm:text-base">
+          <button
+            type="button"
+            onClick={() => setExpandedMonth((prev) => !prev)}
+            className="inline-flex min-w-0 items-center gap-1 rounded-xl px-2 py-1 text-left transition hover:bg-black/[0.04] cursor-pointer"
+            aria-expanded={expandedMonth}
+          >
+            <h1 className="truncate font-display text-base font-bold capitalize tracking-tight text-[#1A1816] sm:text-xl">
               {monthHeading}
-            </h2>
-            <button
-              type="button"
-              onClick={() =>
-                setCurrentMonth(
-                  new Date(
-                    currentMonth.getFullYear(),
-                    currentMonth.getMonth() + 1,
-                    1
+            </h1>
+            {expandedMonth ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-[#78726A]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-[#78726A]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              expandedMonth
+                ? setCurrentMonth(
+                    new Date(
+                      currentMonth.getFullYear(),
+                      currentMonth.getMonth() + 1,
+                      1
+                    )
                   )
-                )
-              }
-              className="rounded-xl border border-[#DFD8CE] bg-white p-2 text-[#57534E] transition hover:bg-[#F5F2EC] cursor-pointer"
-              aria-label="Next month"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+                : shiftWeek(1)
+            }
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-black/[0.08] bg-white text-[#524D47] transition hover:bg-[#F3EFE8] cursor-pointer"
+            aria-label="Next"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {selectedDayKey !== todayKey && (
             <button
               type="button"
               onClick={() => {
@@ -721,225 +789,343 @@ export default function CalendarPage() {
                 );
                 setSelectedDayKey(todayKey);
               }}
-              className="rounded-xl border border-[#DFD8CE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#57534E] transition hover:bg-[#F5F2EC] cursor-pointer"
+              className="rounded-xl border border-black/[0.09] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#524D47] transition hover:bg-[#F3EFE8] cursor-pointer"
             >
               {t.common.today}
             </button>
-          </div>
-
-          {/* Visibility Filter + View Switcher */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-[#DFD8CE] bg-[#F4F0EA] p-0.5 text-xs font-semibold">
-              {(
-                [
-                  { id: "all" as const, label: tv.calendarExt.visibilityAll },
-                  {
-                    id: "family" as const,
-                    label: tv.calendarExt.visibilityFamily,
-                  },
-                  {
-                    id: "private" as const,
-                    label: tv.calendarExt.visibilityPrivate,
-                  },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setVisibilityFilter(opt.id)}
-                  className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
-                    visibilityFilter === opt.id
-                      ? "bg-white text-[#1C1917] shadow-2xs"
-                      : "text-[#6B655E]"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="inline-flex rounded-xl border border-[#DFD8CE] bg-[#F4F0EA] p-0.5 text-xs font-semibold">
-              <button
-                type="button"
-                id="calendar-view-month"
-                onClick={() => setViewMode("month")}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition cursor-pointer ${
-                  viewMode === "month"
-                    ? "bg-white text-[#1C1917] shadow-2xs"
-                    : "text-[#6B655E]"
-                }`}
-              >
-                <CalendarDays className="h-3.5 w-3.5" />
-                <span>{t.calendar.monthView}</span>
-              </button>
-              <button
-                type="button"
-                id="calendar-view-agenda"
-                onClick={() => setViewMode("agenda")}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition cursor-pointer ${
-                  viewMode === "agenda"
-                    ? "bg-white text-[#1C1917] shadow-2xs"
-                    : "text-[#6B655E]"
-                }`}
-              >
-                <List className="h-3.5 w-3.5" />
-                <span>{t.calendar.agendaView}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Custom Category Filter Pills */}
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          )}
           <button
             type="button"
-            onClick={() => setCategoryFilter("all")}
-            className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-              categoryFilter === "all"
-                ? "bg-[#1A1816] text-white"
-                : "bg-[#F3EFE8] text-[#57534E] hover:bg-[#EAE4DB]"
-            }`}
+            id="manage-calendar-categories-btn"
+            onClick={() => setCatModalOpen(true)}
+            title={tv.calendarExt.manageCategories}
+            aria-label={tv.calendarExt.manageCategories}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-black/[0.09] bg-white text-[#2C4C3B] transition hover:bg-[#EAF2ED] sm:w-auto sm:gap-1.5 sm:px-3 cursor-pointer"
           >
-            {t.calendar.allCategories}
+            <Tag className="h-3.5 w-3.5" />
+            <span className="hidden text-xs font-semibold sm:inline">
+              {tv.calendarExt.manageCategories}
+            </span>
           </button>
-          {availableCategoryNames.map((cat) => {
-            const active =
-              categoryFilter.toLowerCase() === cat.name.toLowerCase();
-            return (
-              <button
-                key={cat.name}
-                type="button"
-                onClick={() =>
-                  setCategoryFilter(active ? "all" : cat.name)
-                }
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                  active
-                    ? "border-[#1A1816] bg-[#1A1816] text-white"
-                    : "border-[#E7E1D8] bg-white text-[#57534E] hover:bg-[#FAF8F5]"
-                }`}
-              >
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: cat.color }}
-                />
-                <span>{cat.name}</span>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            id="new-calendar-event-btn"
+            onClick={() => openCreateModal(selectedDayKey)}
+            className="btn-primary px-3 py-1.5 text-xs sm:px-3.5 sm:py-2"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{language === "es" ? "Evento" : "Event"}</span>
+          </button>
         </div>
       </div>
 
-      {/* Main Calendar Body */}
+      {/* 2. Horizontal Scrollable Member Filter Pills (All + Household Members with Color Dots) */}
+      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            setMemberFilter("all");
+            setVisibilityFilter("all");
+          }}
+          className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+            memberFilter === "all" && visibilityFilter === "all"
+              ? "bg-[#2C4C3B] text-white"
+              : "border border-black/[0.08] bg-white text-[#524D47] hover:bg-[#F3EFE8]"
+          }`}
+        >
+          {t.common.all}
+        </button>
+
+        {members.map((member) => {
+          const active = memberFilter === member.user_id;
+          const dotColor = getMemberColor(member.user_id, orderedMemberIds);
+          const firstName =
+            (
+              member.profile?.full_name ||
+              member.profile?.email ||
+              t.common.unknownMember
+            ).split(" ")[0] || t.common.unknownMember;
+          return (
+            <button
+              key={member.user_id}
+              type="button"
+              onClick={() => {
+                setMemberFilter(active ? "all" : member.user_id);
+                setVisibilityFilter("all");
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                active
+                  ? "border-[#2C4C3B] bg-[#2C4C3B] text-white"
+                  : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F5]"
+              }`}
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: active ? "#FFFFFF" : dotColor }}
+              />
+              <span>{firstName}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => {
+            setMemberFilter("all");
+            setVisibilityFilter((prev) =>
+              prev === "private" ? "all" : "private"
+            );
+          }}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+            visibilityFilter === "private"
+              ? "border-[#C45D3E] bg-[#FBF0EC] text-[#923D23]"
+              : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F5]"
+          }`}
+        >
+          <Lock className="h-3 w-3" />
+          <span>{tv.calendarExt.visibilityPrivate}</span>
+        </button>
+      </div>
+
+      {/* 3. Compact 7-Day Week Strip (or Expandable Full Month Grid) */}
       {loadingEvents ? (
         <SkeletonCards count={2} />
-      ) : viewMode === "month" ? (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Monthly Grid */}
-          <div className="surface-card overflow-hidden rounded-2xl lg:col-span-8">
-            <div className="grid grid-cols-7 border-b border-[#EFEAE2] bg-[#FAF8F5] text-center text-xs font-semibold text-[#6B655E]">
-              {t.calendar.weekdaysShort.map((dayName) => (
-                <div key={dayName} className="py-2.5">
-                  {dayName}
+      ) : (
+        <div className="grid gap-2.5 sm:gap-4 lg:grid-cols-12">
+          <div
+            className={`surface-card overflow-hidden rounded-2xl ${
+              expandedMonth ? "lg:col-span-7" : "lg:col-span-12"
+            }`}
+          >
+            {!expandedMonth ? (
+              /* Compact Interactive Sun–Sat Week Strip */
+              <div className="p-2.5 sm:p-3">
+                <div className="grid grid-cols-7 gap-1">
+                  {weekStripDays.map((day, idx) => {
+                    const dayItems = occurrencesByDay.get(day.key) ?? [];
+                    const isToday = day.key === todayKey;
+                    const isSelected = day.key === selectedDayKey;
+
+                    return (
+                      <button
+                        key={day.key}
+                        type="button"
+                        onClick={() => setSelectedDayKey(day.key)}
+                        className={`flex flex-col items-center rounded-xl py-1.5 transition cursor-pointer ${
+                          isSelected
+                            ? "bg-[#2C4C3B] text-white shadow-xs"
+                            : isToday
+                              ? "bg-[#EAF2ED] text-[#1F3A2C] ring-1 ring-inset ring-[#2C4C3B]/25"
+                              : "text-[#1A1816] hover:bg-[#FAF8F5]"
+                        }`}
+                      >
+                        <span
+                          className={`text-[10px] font-semibold uppercase ${
+                            isSelected ? "text-white/80" : "text-[#78726A]"
+                          }`}
+                        >
+                          {t.calendar.weekdaysShort[idx]}
+                        </span>
+                        <span className="mt-0.5 font-display text-sm font-bold tabular-nums">
+                          {day.date.getDate()}
+                        </span>
+                        <div className="mt-1 flex h-1.5 items-center justify-center gap-0.5">
+                          {dayItems.slice(0, 3).map((occ) => (
+                            <span
+                              key={occ.occurrenceKey}
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{
+                                backgroundColor: isSelected
+                                  ? "#FFFFFF"
+                                  : getMemberColor(
+                                      occ.event.assigned_to ||
+                                        occ.event.created_by,
+                                      orderedMemberIds
+                                    ),
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
 
-            <div className="grid grid-cols-7 divide-x divide-y divide-[#EFEAE2]">
-              {calendarDays.map((day) => {
-                const dayItems = occurrencesByDay.get(day.key) ?? [];
-                const isToday = day.key === todayKey;
-                const isSelected = day.key === selectedDayKey;
-
-                return (
-                  <button
-                    key={day.key}
-                    type="button"
-                    onClick={() => setSelectedDayKey(day.key)}
-                    className={`flex min-h-[76px] flex-col items-start p-1.5 text-left transition sm:min-h-[96px] sm:p-2 cursor-pointer ${
-                      isSelected
-                        ? "bg-[#E9F2EE]/55 ring-1 ring-inset ring-[#2D5A47]"
-                        : day.inMonth
-                          ? "bg-white hover:bg-[#FAF8F5]"
-                          : "bg-[#FAF8F5]/60 text-[#A8A29E]"
-                    }`}
-                  >
-                    <span
-                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
-                        isToday
-                          ? "bg-[#2D5A47] text-white"
-                          : day.inMonth
-                            ? "text-[#1C1917]"
-                            : "text-[#A8A29E]"
+                {/* Optional Category Filter Pills + Expand Month Toggle */}
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/[0.06] pt-2">
+                  <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                    <button
+                      type="button"
+                      onClick={() => setCategoryFilter("all")}
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
+                        categoryFilter === "all"
+                          ? "bg-[#1A1816] text-white"
+                          : "bg-[#F3EFE8] text-[#524D47]"
                       }`}
                     >
-                      {day.date.getDate()}
-                    </span>
-
-                    {/* Mobile dots */}
-                    {dayItems.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1 sm:hidden">
-                        {dayItems.slice(0, 4).map((occ) => (
+                      {t.calendar.allCategories}
+                    </button>
+                    {availableCategoryNames.map((cat) => {
+                      const active =
+                        categoryFilter.toLowerCase() === cat.name.toLowerCase();
+                      return (
+                        <button
+                          key={cat.name}
+                          type="button"
+                          onClick={() =>
+                            setCategoryFilter(active ? "all" : cat.name)
+                          }
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition cursor-pointer ${
+                            active
+                              ? "bg-[#1A1816] text-white"
+                              : "bg-[#FAF8F5] text-[#524D47] ring-1 ring-black/[0.06]"
+                          }`}
+                        >
                           <span
-                            key={occ.occurrenceKey}
                             className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: getEventColor(occ.event) }}
+                            style={{ backgroundColor: cat.color }}
                           />
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Desktop pills */}
-                    <div className="mt-1 hidden w-full space-y-1 sm:block">
-                      {dayItems.slice(0, 2).map((occ) => {
-                        const color = getEventColor(occ.event);
-                        return (
-                          <div
-                            key={occ.occurrenceKey}
-                            className="truncate rounded-md border-l-2 bg-[#FAF8F5] px-1.5 py-0.5 text-[10px] font-medium text-[#1C1917]"
-                            style={{ borderLeftColor: color }}
-                          >
-                            {occ.event.title}
-                          </div>
-                        );
-                      })}
-                      {dayItems.length > 2 && (
-                        <p className="px-1 text-[10px] font-semibold text-[#6B655E]">
-                          +{dayItems.length - 2}
-                        </p>
-                      )}
-                    </div>
+                          <span>{cat.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedMonth(true)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#FAF8F5] px-2 py-1 text-[11px] font-semibold text-[#2C4C3B] ring-1 ring-black/[0.06] transition hover:bg-[#EAF2ED] cursor-pointer"
+                  >
+                    <CalendarDays className="h-3 w-3" />
+                    <span>{t.calendar.monthView}</span>
                   </button>
-                );
-              })}
-            </div>
+                </div>
+              </div>
+            ) : (
+              /* Expanded Full Month Grid */
+              <div>
+                <div className="flex items-center justify-between border-b border-[#EFEAE2] bg-[#FAF8F5] px-3 py-1.5">
+                  <span className="text-[11px] font-bold tracking-wide text-[#78726A] uppercase">
+                    {t.calendar.monthView}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedMonth(false)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#2C4C3B] hover:bg-[#EAF2ED] cursor-pointer"
+                  >
+                    <span>{language === "es" ? "Semana" : "Week"}</span>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-7 border-b border-[#EFEAE2] bg-[#FAF8F5] text-center text-[11px] font-semibold text-[#6B655E]">
+                  {t.calendar.weekdaysShort.map((dayName) => (
+                    <div key={dayName} className="py-1.5">
+                      {dayName}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-7 divide-x divide-y divide-[#EFEAE2]">
+                  {calendarDays.map((day) => {
+                    const dayItems = occurrencesByDay.get(day.key) ?? [];
+                    const isToday = day.key === todayKey;
+                    const isSelected = day.key === selectedDayKey;
+
+                    return (
+                      <button
+                        key={day.key}
+                        type="button"
+                        onClick={() => setSelectedDayKey(day.key)}
+                        className={`flex min-h-[54px] flex-col items-center p-1 text-left transition sm:min-h-[78px] sm:items-start sm:p-1.5 cursor-pointer ${
+                          isSelected
+                            ? "bg-[#EAF2ED]/70 ring-1 ring-inset ring-[#2C4C3B]"
+                            : day.inMonth
+                              ? "bg-white hover:bg-[#FAF8F5]"
+                              : "bg-[#FAF8F5]/60 text-[#A8A29E]"
+                        }`}
+                      >
+                        <span
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                            isToday
+                              ? "bg-[#2C4C3B] text-white"
+                              : day.inMonth
+                                ? "text-[#1A1816]"
+                                : "text-[#A8A29E]"
+                          }`}
+                        >
+                          {day.date.getDate()}
+                        </span>
+
+                        {dayItems.length > 0 && (
+                          <div className="mt-1 flex flex-wrap justify-center gap-0.5 sm:hidden">
+                            {dayItems.slice(0, 3).map((occ) => (
+                              <span
+                                key={occ.occurrenceKey}
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{
+                                  backgroundColor: getMemberColor(
+                                    occ.event.assigned_to ||
+                                      occ.event.created_by,
+                                    orderedMemberIds
+                                  ),
+                                }}
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-1 hidden w-full space-y-0.5 sm:block">
+                          {dayItems.slice(0, 2).map((occ) => (
+                            <div
+                              key={occ.occurrenceKey}
+                              className="truncate rounded border-l-2 bg-[#FAF8F5] px-1 py-0.5 text-[10px] font-medium text-[#1A1816]"
+                              style={{
+                                borderLeftColor: getEventColor(occ.event),
+                              }}
+                            >
+                              {occ.event.title}
+                            </div>
+                          ))}
+                          {dayItems.length > 2 && (
+                            <p className="px-1 text-[10px] font-semibold text-[#6B655E]">
+                              +{dayItems.length - 2}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Selected Day Panel */}
-          <aside className="surface-card flex flex-col rounded-2xl p-5 lg:col-span-4">
-            <div className="flex items-start justify-between gap-2 border-b border-[#EFEAE2] pb-3.5">
-              <div>
-                <p className="text-[11px] font-semibold tracking-wider text-[#78716C] uppercase">
-                  {t.calendar.eventsForDay}
-                </p>
-                <h3 className="mt-0.5 font-display text-base font-bold text-[#1C1917]">
+          {/* 4. Daily Agenda Card (Sits Immediately Below 7-Day Strip) */}
+          <section
+            className={`surface-card flex flex-col rounded-2xl p-3 sm:p-4 ${
+              expandedMonth ? "lg:col-span-5" : "lg:col-span-12"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] pb-2.5">
+              <div className="min-w-0">
+                <h2 className="truncate font-display text-sm font-bold capitalize text-[#1A1816] sm:text-base">
                   {formatDate(selectedDayKey, {
                     weekday: "long",
-                    month: "long",
+                    month: "short",
                     day: "numeric",
                   })}
-                </h3>
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => openCreateModal(selectedDayKey)}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#E9F2EE] px-2.5 py-1.5 text-xs font-semibold text-[#234738] transition hover:bg-[#D8EAE2] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#EAF2ED] px-2.5 py-1 text-xs font-semibold text-[#1F3A2C] transition hover:bg-[#DCE9E1] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t.calendar.addForDay}</span>
               </button>
             </div>
 
-            <div className="mt-4 flex-1">
+            <div className="mt-2.5 flex-1">
               {selectedDayOccurrences.length === 0 ? (
                 <EmptyState
                   compact
@@ -948,86 +1134,83 @@ export default function CalendarPage() {
                   title={t.calendar.noEventsSelectedDay}
                 />
               ) : (
-                <ul className="space-y-3">
+                <ul className="space-y-2">
                   {selectedDayOccurrences.map((occ) => {
                     const ev = occ.event;
-                    const color = getEventColor(ev);
+                    const catColor = getEventColor(ev);
+                    const memberId = ev.assigned_to || ev.created_by;
+                    const memberDotColor = getMemberColor(
+                      memberId,
+                      orderedMemberIds
+                    );
+                    const memberInfo = memberId
+                      ? memberMap.get(memberId)
+                      : null;
                     const isPrivate = ev.visibility === "private";
                     const rule = ev.recurrence_rule ?? "none";
 
                     return (
                       <li
                         key={occ.occurrenceKey}
-                        className="rounded-xl border border-[#EFEAE2] border-l-4 bg-[#FAF8F5]/60 p-3.5"
-                        style={{ borderLeftColor: color }}
+                        className="flex items-start justify-between gap-2.5 rounded-xl border border-black/[0.06] border-l-4 bg-[#FAF8F5] p-2.5 sm:p-3"
+                        style={{ borderLeftColor: catColor }}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <h4 className="text-sm font-semibold text-[#1C1917]">
-                            {ev.title}
-                          </h4>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(ev)}
-                              className="rounded-md p-1 text-[#78716C] transition hover:bg-white hover:text-[#1C1917] cursor-pointer"
-                              aria-label={t.common.edit}
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteEvent(ev.id)}
-                              className="rounded-md p-1 text-[#78716C] transition hover:bg-[#FDF5F3] hover:text-[#C86D51] cursor-pointer"
-                              aria-label={t.common.delete}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: memberDotColor }}
+                              title={memberInfo?.name}
+                            />
+                            <h3 className="truncate text-sm font-bold text-[#1A1816]">
+                              {ev.title}
+                            </h3>
+                            {rule !== "none" && (
+                              <Repeat
+                                className="h-3.5 w-3.5 shrink-0 text-[#2C4C3B]"
+                                aria-label={tv.calendarExt.repeatsBadge[rule]}
+                              />
+                            )}
+                            {isPrivate && (
+                              <Lock className="h-3 w-3 shrink-0 text-[#C45D3E]" />
+                            )}
                           </div>
-                        </div>
 
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#6B655E]">
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3.5 w-3.5" />
-                            {formatTime(occ.start)} – {formatTime(occ.end)}
-                          </span>
-                          {rule !== "none" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#57534E] ring-1 ring-[#E7E1D8]">
-                              <Repeat className="h-2.5 w-2.5" />
-                              {tv.calendarExt.repeatsBadge[rule]}
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6B655E]">
+                            <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+                              <Clock className="h-3 w-3" />
+                              {formatTime(occ.start)} – {formatTime(occ.end)}
                             </span>
+                            {memberInfo && <span>· {memberInfo.firstName}</span>}
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#524D47] ring-1 ring-black/[0.06]">
+                              {ev.category}
+                            </span>
+                          </div>
+
+                          {ev.description && (
+                            <p className="mt-1 line-clamp-2 text-xs text-[#524D47]">
+                              {ev.description}
+                            </p>
                           )}
                         </div>
 
-                        {ev.description && (
-                          <p className="mt-2 text-xs leading-relaxed text-[#57534E]">
-                            {ev.description}
-                          </p>
-                        )}
-
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[#1C1917] ring-1 ring-[#E7E1D8]">
-                            <span
-                              className="h-2 w-2 rounded-full"
-                              style={{ backgroundColor: color }}
-                            />
-                            {ev.category}
-                          </span>
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              isPrivate
-                                ? "bg-[#FBF0EC] text-[#9A4B33]"
-                                : "bg-[#E9F2EE] text-[#234738]"
-                            }`}
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(ev)}
+                            className="rounded-lg p-1.5 text-[#78726A] transition hover:bg-white hover:text-[#1A1816] cursor-pointer"
+                            aria-label={t.common.edit}
                           >
-                            {isPrivate ? (
-                              <Lock className="h-3 w-3" />
-                            ) : (
-                              <Users className="h-3 w-3" />
-                            )}
-                            {isPrivate
-                              ? tv.calendarExt.visibilityPrivate
-                              : tv.calendarExt.visibilityFamily}
-                          </span>
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteEvent(ev.id)}
+                            className="rounded-lg p-1.5 text-[#78726A] transition hover:bg-[#FDF5F3] hover:text-[#C45D3E] cursor-pointer"
+                            aria-label={t.common.delete}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </li>
                     );
@@ -1035,122 +1218,8 @@ export default function CalendarPage() {
                 </ul>
               )}
             </div>
-          </aside>
+          </section>
         </div>
-      ) : (
-        /* Agenda List View */
-        <section className="surface-card rounded-2xl p-5 sm:p-6">
-          {monthAgendaOccurrences.length === 0 ? (
-            <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-dashed border-[#DFD8CE] bg-[#FAF8F5] p-6 text-center">
-              <CalendarDays className="h-8 w-8 text-[#A8A29E]" />
-              <p className="mt-3 text-sm font-medium text-[#57534E]">
-                {t.calendar.noEventsThisMonth}
-              </p>
-              <button
-                type="button"
-                onClick={() => openCreateModal()}
-                className="btn-primary mt-4 text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t.calendar.newEvent}</span>
-              </button>
-            </div>
-          ) : (
-            <ul className="divide-y divide-[#EFEAE2]">
-              {monthAgendaOccurrences.map((occ) => {
-                const ev = occ.event;
-                const color = getEventColor(ev);
-                const isPrivate = ev.visibility === "private";
-                const rule = ev.recurrence_rule ?? "none";
-
-                return (
-                  <li
-                    key={occ.occurrenceKey}
-                    className="flex flex-col justify-between gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex min-w-0 items-start gap-3.5">
-                      <div className="flex w-14 shrink-0 flex-col items-center rounded-xl border border-[#EFEAE2] bg-[#FAF8F5] py-1.5 text-center">
-                        <span className="text-[10px] font-semibold tracking-wide text-[#78716C] uppercase">
-                          {formatDate(occ.start, { month: "short" })}
-                        </span>
-                        <span className="font-display text-lg font-bold leading-tight text-[#1C1917]">
-                          {occ.start.getDate()}
-                        </span>
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-bold text-[#1C1917]">
-                            {ev.title}
-                          </h3>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F5] px-2 py-0.5 text-[11px] font-medium text-[#1C1917] ring-1 ring-[#E7E1D8]">
-                            <span
-                              className="h-2 w-2 rounded-full"
-                              style={{ backgroundColor: color }}
-                            />
-                            {ev.category}
-                          </span>
-                          {rule !== "none" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F0EA] px-2 py-0.5 text-[10px] font-semibold text-[#57534E]">
-                              <Repeat className="h-2.5 w-2.5" />
-                              {tv.calendarExt.repeatsBadge[rule]}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs text-[#6B655E]">
-                          {formatDate(occ.start, { weekday: "long" })} ·{" "}
-                          {formatTime(occ.start)} – {formatTime(occ.end)}
-                        </p>
-                        {ev.description && (
-                          <p className="mt-1 text-xs leading-relaxed text-[#57534E]">
-                            {ev.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 sm:justify-end">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          isPrivate
-                            ? "bg-[#FBF0EC] text-[#9A4B33]"
-                            : "bg-[#E9F2EE] text-[#234738]"
-                        }`}
-                      >
-                        {isPrivate ? (
-                          <Lock className="h-3 w-3" />
-                        ) : (
-                          <Users className="h-3 w-3" />
-                        )}
-                        {isPrivate
-                          ? tv.calendarExt.visibilityPrivate
-                          : tv.calendarExt.visibilityFamily}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(ev)}
-                          className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#F3EFE9] hover:text-[#1C1917] cursor-pointer"
-                          aria-label={t.common.edit}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteEvent(ev.id)}
-                          className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#FDF5F3] hover:text-[#C86D51] cursor-pointer"
-                          aria-label={t.common.delete}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
       )}
 
       {/* Zero-Scroll Compact Create / Edit Event Modal */}

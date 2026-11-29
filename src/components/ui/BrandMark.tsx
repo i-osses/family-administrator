@@ -9,7 +9,7 @@ export function BrandMark({
 }) {
   return (
     <div className="inline-flex items-center gap-2.5">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#245340] text-white shadow-xs">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2C4C3B] text-white shadow-xs sm:h-9 sm:w-9">
         <Home className="h-4.5 w-4.5 stroke-[2.2]" />
       </span>
       {showLabel && (

@@ -46,9 +46,9 @@ export function LandingView() {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F5F0] text-[#1A1816]">
+    <div className="flex min-h-screen flex-col bg-[#FAF8F5] text-[#1A1816]">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#F7F5F0]/88 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#FAF8F5] sm:bg-[#FAF8F5]/90 sm:backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="focus:outline-none">
             <BrandMark label={t.appName} />

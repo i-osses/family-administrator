@@ -67,11 +67,16 @@ function toDateOnly(isoOrDate: Date): string {
   )}-${pad2(isoOrDate.getDate())}`;
 }
 
-export function PersonalMemoryVault() {
-  const { t, tv, formatDate, formatTime } = useLanguage();
+export function PersonalMemoryVault({
+  autoOpenCreate = false,
+}: {
+  autoOpenCreate?: boolean;
+} = {}) {
+  const { language, t, tv, formatDate, formatTime } = useLanguage();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const { profile, activeFamily, members } = useFamily();
+  const autoOpenedRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [memories, setMemories] = useState<PersonalMemory[]>([]);
@@ -353,31 +358,106 @@ export function PersonalMemoryVault() {
     setTemplateType(cat.template_type);
   };
 
-  const handleUseCurrentLocation = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      showToast(tv.vault.locationErrorToast, "error");
-      return;
-    }
+  useEffect(() => {
+    if (!autoOpenCreate || autoOpenedRef.current || loading) return;
+    autoOpenedRef.current = true;
+    const timer = window.setTimeout(() => {
+      const firstCat = effectiveCategories[0];
+      setEditingMemory(null);
+      setSelectedCategoryName(firstCat?.name ?? "Family Milestone");
+      setTemplateType(firstCat?.template_type ?? "general");
+      setTitle("");
+      setOccurredAt(nowLocalDateTimeInput());
+      setRating(null);
+      setLocationName("");
+      setLatitude(null);
+      setLongitude(null);
+      setNotes("");
+      setTaggedMemberIds([]);
+      setShareToFeed(false);
+      setSelectedGoalId("");
+      setModalOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoOpenCreate, loading, effectiveCategories]);
 
-    setLocatingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = Math.round(position.coords.latitude * 100000) / 100000;
-        const lng = Math.round(position.coords.longitude * 100000) / 100000;
-        setLatitude(lat);
-        setLongitude(lng);
-        if (!locationName.trim()) {
-          setLocationName(`${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-        }
-        showToast(tv.vault.locationCapturedToast, "success");
-        setLocatingGps(false);
-      },
-      () => {
-        showToast(tv.vault.locationErrorToast, "error");
-        setLocatingGps(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+  const handleUseCurrentLocation = () => {
+    // Call geolocation synchronously as the very first action inside the click handler (required by iOS Safari/Chrome)
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const lat = Math.round(position.coords.latitude * 100000) / 100000;
+          const lng = Math.round(position.coords.longitude * 100000) / 100000;
+          const rawCoords = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+          setLatitude(lat);
+          setLongitude(lng);
+          setLocationName((prev) => (prev.trim() ? prev : rawCoords));
+          setLocatingGps(false);
+          showToast(tv.vault.locationCapturedToast, "success");
+
+          // Separate non-blocking reverse-geocoding; gracefully keeps raw coordinates on any failure
+          void (async () => {
+            try {
+              const controller = new AbortController();
+              const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+              const res = await fetch(
+                `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+                  String(lat)
+                )}&lon=${encodeURIComponent(String(lng))}&accept-language=${language}`,
+                {
+                  signal: controller.signal,
+                  headers: { Accept: "application/json" },
+                }
+              );
+              window.clearTimeout(timeoutId);
+              if (!res.ok) return;
+              const data = (await res.json()) as {
+                name?: string;
+                address?: {
+                  neighbourhood?: string;
+                  suburb?: string;
+                  city?: string;
+                  town?: string;
+                  village?: string;
+                  state?: string;
+                };
+              };
+              const locality =
+                data.name ||
+                data.address?.neighbourhood ||
+                data.address?.suburb ||
+                data.address?.city ||
+                data.address?.town ||
+                data.address?.village;
+              const cityOrState =
+                data.address?.city ||
+                data.address?.town ||
+                data.address?.state;
+              const friendly =
+                locality && cityOrState && locality !== cityOrState
+                  ? `${locality}, ${cityOrState}`
+                  : locality || cityOrState;
+              if (friendly) {
+                setLocationName((prev) =>
+                  !prev.trim() || prev === rawCoords ? friendly : prev
+                );
+              }
+            } catch {
+              // Keep raw coordinates cleanly
+            }
+          })();
+        },
+        () => {
+          setLocatingGps(false);
+          showToast(tv.vault.locationErrorToast, "info");
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+      );
+      setLocatingGps(true);
+    } else {
+      showToast(tv.vault.locationErrorToast, "info");
+    }
   };
 
   const toggleTaggedMember = (memberUserId: string) => {
@@ -1148,33 +1228,7 @@ export function PersonalMemoryVault() {
           onSubmit={handleSaveMemory}
           className="box-border w-full max-w-full min-w-0 space-y-2.5"
         >
-          {/* Horizontal Category Pill Selector (auto-adapts template) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {effectiveCategories.map((cat) => {
-              const selected =
-                selectedCategoryName.toLowerCase() === cat.name.toLowerCase();
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => handleSelectCategoryInModal(cat)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    selected
-                      ? "border-[#1C1917] bg-[#1C1917] text-white"
-                      : "border-[#E7E1D8] bg-[#FAF8F5] text-[#57534E]"
-                  }`}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: cat.color }}
-                  />
-                  <span>{cat.name}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Title / Reference */}
+          {/* Text Inputs First (Keyboard-Safe Top Position on iOS) */}
           <div className="min-w-0">
             <input
               id="vault-memory-title"
@@ -1216,7 +1270,7 @@ export function PersonalMemoryVault() {
                 type="button"
                 onClick={handleUseCurrentLocation}
                 disabled={locatingGps}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#C9DED5] bg-[#E9F2EE] px-2.5 py-2 text-xs font-semibold text-[#234738] transition hover:bg-[#D8EAE2] cursor-pointer disabled:opacity-60"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#C6DAD0] bg-[#EAF2ED] px-2.5 py-2 text-xs font-semibold text-[#1F3A2C] transition hover:bg-[#DCE9E1] cursor-pointer disabled:opacity-60"
                 title={tv.vault.useCurrentLocation}
               >
                 {locatingGps ? (
@@ -1232,6 +1286,32 @@ export function PersonalMemoryVault() {
               </button>
             </div>
           )}
+
+          {/* Horizontal Category Pill Selector (auto-adapts template) */}
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {effectiveCategories.map((cat) => {
+              const selected =
+                selectedCategoryName.toLowerCase() === cat.name.toLowerCase();
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => handleSelectCategoryInModal(cat)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    selected
+                      ? "border-[#2C4C3B] bg-[#2C4C3B] text-white"
+                      : "border-[#E7E1D8] bg-[#FAF8F5] text-[#57534E]"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: cat.color }}
+                  />
+                  <span>{cat.name}</span>
+                </button>
+              );
+            })}
+          </div>
 
           {/* Date/Time + Media 1-5 Rating */}
           <div

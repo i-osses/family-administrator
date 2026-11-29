@@ -24,7 +24,7 @@ import { DEFAULT_BANNER_URL } from "@/lib/constants";
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const {
     profile,
     families,
@@ -37,6 +37,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -51,10 +52,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Reset internal scroll smoothly when switching mobile tabs
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [pathname]);
+
   const familyHubItems = [
     {
       href: "/dashboard",
-      label: t.nav.overview,
+      label: language === "es" ? "Inicio" : "Hub",
       icon: LayoutDashboard,
       isActive: pathname === "/dashboard",
     },
@@ -66,7 +74,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     },
     {
       href: "/dashboard/memories",
-      label: t.nav.memories,
+      label: language === "es" ? "Muro" : "Feed",
       icon: Sparkles,
       isActive: pathname.startsWith("/dashboard/memories"),
     },
@@ -93,19 +101,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const mobileTabs = [
     {
       href: "/dashboard",
-      label: t.nav.overview,
+      label: language === "es" ? "Inicio" : "Hub",
       icon: LayoutDashboard,
       isActive: pathname === "/dashboard",
     },
     {
       href: "/dashboard/calendar",
-      label: t.nav.calendar,
+      label: language === "es" ? "Agenda" : "Calendar",
       icon: CalendarDays,
       isActive: pathname.startsWith("/dashboard/calendar"),
     },
     {
       href: "/dashboard/memories",
-      label: t.nav.familyFeed,
+      label: language === "es" ? "Muro" : "Feed",
       icon: Sparkles,
       isActive: pathname.startsWith("/dashboard/memories"),
     },
@@ -124,17 +132,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   ];
 
   return (
-    <div className="flex min-h-screen w-full max-w-full overflow-x-clip bg-[#F7F5F0] text-[#1A1816]">
+    <div className="flex h-[100dvh] w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] text-[#1A1816] md:h-auto md:min-h-screen md:flex-row md:overflow-visible">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-[252px] md:flex-col md:border-r md:border-black/[0.07] md:bg-[#FDFCFA]">
-        <div className="flex h-16 items-center px-5">
+      <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-[248px] md:flex-col md:border-r md:border-black/[0.07] md:bg-[#FDFCFA]">
+        <div className="flex h-14 items-center px-5">
           <Link href="/dashboard" className="focus:outline-none">
             <BrandMark label={t.appName} />
           </Link>
         </div>
 
         <nav
-          className="flex-1 overflow-y-auto px-3 py-3"
+          className="flex-1 overflow-y-auto px-3 py-2"
           aria-label="Main navigation"
         >
           {/* Tier 1: Shared Family Hub */}
@@ -148,16 +156,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-all ${
+                  prefetch
+                  className={`group flex items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] transition-colors ${
                     item.isActive
-                      ? "bg-[#EAF3EE] font-semibold text-[#1B4132] shadow-[inset_0_0_0_1px_rgba(36,83,64,0.12)]"
+                      ? "bg-[#EAF2ED] font-semibold text-[#1F3A2C] shadow-[inset_0_0_0_1px_rgba(44,76,59,0.12)]"
                       : "font-medium text-[#524D47] hover:bg-black/[0.035] hover:text-[#1A1816]"
                   }`}
                 >
                   <Icon
                     className={`h-[18px] w-[18px] shrink-0 transition-colors ${
                       item.isActive
-                        ? "text-[#245340]"
+                        ? "text-[#2C4C3B]"
                         : "text-[#8A837A] group-hover:text-[#524D47]"
                     }`}
                   />
@@ -168,13 +177,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Tier 2: Private My Space */}
-          <div className="mt-6 border-t border-black/[0.06] pt-4">
+          <div className="mt-5 border-t border-black/[0.06] pt-3.5">
             <p className="px-3 pb-1.5 text-[10px] font-bold tracking-[0.12em] text-[#8A837A] uppercase">
               {t.nav.mySpaceSection}
             </p>
             <Link
               href="/dashboard/my-space"
-              className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[13.5px] transition-all ${
+              prefetch
+              className={`group flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[13.5px] transition-colors ${
                 isMySpaceActive
                   ? "bg-[#FBF0EC] font-semibold text-[#923D23] shadow-[inset_0_0_0_1px_rgba(196,93,62,0.16)]"
                   : "font-medium text-[#524D47] hover:bg-black/[0.035] hover:text-[#1A1816]"
@@ -201,9 +211,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         {activeFamily && (
           <Link
             href="/dashboard/family"
-            className="group mx-3 mb-3 block overflow-hidden rounded-2xl border border-black/[0.07] bg-[#F7F5F0] transition hover:border-black/[0.14]"
+            className="group mx-3 mb-3 block overflow-hidden rounded-2xl border border-black/[0.07] bg-[#FAF8F5] transition hover:border-black/[0.14]"
           >
-            <div className="relative h-20 w-full bg-[#EAE4DB]">
+            <div className="relative h-18 w-full bg-[#EAE4DB]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeFamily.spotlight_banner_url || DEFAULT_BANNER_URL}
@@ -215,7 +225,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 <p className="truncate text-xs font-bold tracking-tight">
                   {activeFamily.name}
                 </p>
-                <p className="text-[11px] text-white/80">
+                <p className="text-[10.5px] text-white/80">
                   {members.length}{" "}
                   {members.length === 1
                     ? t.overview.memberSingular
@@ -255,11 +265,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col md:pl-[252px]">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-black/[0.06] bg-[#F7F5F0]/88 px-3.5 backdrop-blur-xl sm:h-16 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+      {/* Main App Viewport (Single-Page 100dvh Column on Mobile) */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:min-h-screen md:pl-[248px]">
+        {/* Compact Fixed Single-Row Top Header (~48px mobile) */}
+        <header className="z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-black/[0.07] bg-[#FAF8F5] px-3 sm:h-14 sm:px-6 md:sticky md:top-0 md:bg-[#FAF8F5]/92 md:backdrop-blur-md">
+          <div className="flex min-w-0 items-center gap-2">
             <Link href="/dashboard" className="shrink-0 md:hidden">
               <BrandMark showLabel={false} />
             </Link>
@@ -270,11 +280,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 id="family-switcher-button"
                 onClick={() => setSwitcherOpen((prev) => !prev)}
-                className="inline-flex max-w-[190px] items-center gap-2 rounded-full border border-black/[0.09] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A1816] shadow-[0_1px_2px_rgba(26,24,22,0.04)] transition hover:border-black/[0.16] sm:max-w-[260px] sm:text-sm cursor-pointer"
+                className="inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-black/[0.09] bg-white px-2.5 py-1 text-xs font-semibold text-[#1A1816] shadow-[0_1px_2px_rgba(26,24,22,0.04)] transition hover:border-black/[0.16] sm:max-w-[260px] sm:px-3 sm:py-1.5 sm:text-sm cursor-pointer"
                 aria-expanded={switcherOpen}
                 aria-haspopup="listbox"
               >
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[#245340]" />
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[#2C4C3B]" />
                 <span className="truncate">
                   {activeFamily ? activeFamily.name : t.nav.noFamilySelected}
                 </span>
@@ -282,7 +292,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {switcherOpen && (
-                <div className="animate-fade-in absolute left-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-black/[0.08] bg-white p-1.5 shadow-[0_16px_40px_-8px_rgba(26,24,22,0.16)]">
+                <div className="animate-fade-in absolute left-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-black/[0.08] bg-white p-1.5 shadow-[0_16px_40px_-8px_rgba(26,24,22,0.18)]">
                   <p className="px-2.5 py-1.5 text-[10px] font-bold tracking-[0.1em] text-[#8A837A] uppercase">
                     {t.nav.switchFamily}
                   </p>
@@ -300,13 +310,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                             }}
                             className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition cursor-pointer ${
                               selected
-                                ? "bg-[#EAF3EE] font-semibold text-[#1B4132]"
-                                : "text-[#1A1816] hover:bg-[#F7F5F0]"
+                                ? "bg-[#EAF2ED] font-semibold text-[#1F3A2C]"
+                                : "text-[#1A1816] hover:bg-[#FAF8F5]"
                             }`}
                           >
                             <span className="truncate">{fam.name}</span>
                             {selected && (
-                              <Check className="h-4 w-4 shrink-0 text-[#245340]" />
+                              <Check className="h-4 w-4 shrink-0 text-[#2C4C3B]" />
                             )}
                           </button>
                         );
@@ -322,7 +332,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                     <Link
                       href="/dashboard/family#create-family"
                       onClick={() => setSwitcherOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-semibold text-[#245340] transition hover:bg-[#EAF3EE]"
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-semibold text-[#2C4C3B] transition hover:bg-[#EAF2ED]"
                     >
                       <Plus className="h-4 w-4" />
                       <span>{t.nav.newFamily}</span>
@@ -333,69 +343,74 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <LanguageToggle compact />
             <button
               type="button"
               onClick={() => void signOut()}
               title={t.common.signOut}
               aria-label={t.common.signOut}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-black/[0.09] bg-white text-[#524D47] transition hover:bg-[#F1EEE8] md:hidden cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-black/[0.09] bg-white text-[#524D47] transition hover:bg-[#F3EFE8] md:hidden cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
           </div>
         </header>
 
-        {/* Page Body */}
-        <main className="mx-auto w-full max-w-5xl min-w-0 flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 md:pb-12">
+        {/* Scrollable Internal Viewport (fits primary content above bottom dock cleanly) */}
+        <main
+          ref={mainScrollRef}
+          className="mx-auto min-h-0 w-full max-w-5xl min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-2.5 sm:px-6 sm:py-5 md:overflow-visible"
+        >
           {children}
         </main>
-      </div>
 
-      {/* Mobile Bottom Tab Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.07] bg-white/94 backdrop-blur-xl md:hidden"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      >
-        <div className="mx-auto grid max-w-lg grid-cols-5">
-          {mobileTabs.map((item) => {
-            const Icon = item.icon;
-            const isPrivateTab = item.href === "/dashboard/my-space";
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10.5px] transition ${
-                  item.isActive
-                    ? isPrivateTab
-                      ? "font-semibold text-[#C45D3E]"
-                      : "font-semibold text-[#245340]"
-                    : "font-medium text-[#78726A]"
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+        {/* Fixed 5-Tab Bottom Navigation Dock (Mobile Flex Footer — zero overlap / zero keyboard jump) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="z-30 shrink-0 border-t border-black/[0.08] bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+        >
+          <div className="mx-auto grid max-w-lg grid-cols-5">
+            {mobileTabs.map((item) => {
+              const Icon = item.icon;
+              const isPrivateTab = item.href === "/dashboard/my-space";
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  prefetch
+                  className={`flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] transition-colors ${
                     item.isActive
                       ? isPrivateTab
-                        ? "bg-[#FBF0EC]"
-                        : "bg-[#EAF3EE]"
-                      : ""
+                        ? "font-bold text-[#C45D3E]"
+                        : "font-bold text-[#2C4C3B]"
+                      : "font-medium text-[#78726A]"
                   }`}
                 >
-                  <Icon
-                    className={`h-[18px] w-[18px] ${
-                      item.isActive ? "stroke-[2.3]" : "stroke-[1.9]"
+                  <span
+                    className={`flex h-6 w-10 items-center justify-center rounded-full transition-colors ${
+                      item.isActive
+                        ? isPrivateTab
+                          ? "bg-[#FBF0EC]"
+                          : "bg-[#EAF2ED]"
+                        : ""
                     }`}
-                  />
-                </span>
-                <span className="max-w-full truncate">{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+                  >
+                    <Icon
+                      className={`h-[17px] w-[17px] ${
+                        item.isActive ? "stroke-[2.3]" : "stroke-[1.9]"
+                      }`}
+                    />
+                  </span>
+                  <span className="max-w-full truncate leading-tight">
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
     </div>
   );
 }

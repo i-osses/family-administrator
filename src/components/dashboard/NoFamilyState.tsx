@@ -43,7 +43,7 @@ export function NoFamilyState() {
             className="h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#1A1816]/65 via-[#1A1816]/15 to-transparent" />
-          <div className="absolute bottom-3.5 left-5 flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 text-[#245340] shadow-md backdrop-blur-sm">
+          <div className="absolute bottom-3.5 left-5 flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#2C4C3B] shadow-md">
             <Home className="h-5 w-5" />
           </div>
         </div>

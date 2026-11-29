@@ -1,26 +1,26 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #f7f5f0;
+  --bg-canvas: #faf8f5;
   --bg-surface: #ffffff;
-  --bg-subtle: #f1eee8;
+  --bg-subtle: #f3efe8;
   --bg-muted: #e8e3da;
   --ink-primary: #1a1816;
   --ink-secondary: #524d47;
   --ink-muted: #78726a;
   --border-subtle: rgba(26, 24, 22, 0.08);
   --border-strong: rgba(26, 24, 22, 0.14);
-  --brand-primary: #245340;
-  --brand-primary-hover: #1b4132;
-  --brand-soft: #eaf3ee;
-  --brand-ink: #1b4132;
+  --brand-primary: #2c4c3b;
+  --brand-primary-hover: #213b2d;
+  --brand-soft: #eaf2ed;
+  --brand-ink: #1f3a2c;
   --accent-warm: #c45d3e;
   --accent-warm-soft: #fbf0ec;
   --accent-warm-ink: #923d23;
   --accent-ochre: #b27e22;
   --shadow-xs: 0 1px 2px rgba(26, 24, 22, 0.04);
-  --shadow-card: 0 1px 2px rgba(26, 24, 22, 0.03), 0 8px 24px -6px rgba(26, 24, 22, 0.05);
-  --shadow-elevated: 0 4px 12px rgba(26, 24, 22, 0.05), 0 20px 44px -10px rgba(26, 24, 22, 0.09);
+  --shadow-card: 0 1px 2px rgba(26, 24, 22, 0.03), 0 6px 18px -6px rgba(26, 24, 22, 0.05);
+  --shadow-elevated: 0 4px 12px rgba(26, 24, 22, 0.06), 0 18px 40px -10px rgba(26, 24, 22, 0.11);
 }
 
 @theme inline {
@@ -43,6 +43,7 @@ html {
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
   overflow-x: clip;
+  overscroll-behavior-y: none;
 }
 
 body {
@@ -53,6 +54,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   touch-action: manipulation;
   overflow-x: clip;
+  overscroll-behavior-y: none;
 }
 
 button,

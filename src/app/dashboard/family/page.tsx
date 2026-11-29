@@ -23,7 +23,6 @@ import {
 } from "@/components/dashboard/FamilyProvider";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { Avatar } from "@/components/ui/Avatar";
 import { DEFAULT_BANNER_URL } from "@/lib/constants";
@@ -82,6 +81,7 @@ export default function FamilyManagementPage() {
   const [invitations, setInvitations] = useState<FamilyInvitation[]>([]);
   const [loadingInvites, setLoadingInvites] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
 
   // Member actions
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
@@ -268,6 +268,17 @@ export default function FamilyManagementPage() {
 
       setInviteEmail("");
       setInviteRole("member");
+      const generatedUrl =
+        payload.inviteUrl ||
+        (payload.invitation?.token
+          ? `${
+              process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
+              window.location.origin
+            }/invite/${payload.invitation.token}`
+          : null);
+      if (generatedUrl) {
+        setLatestInviteUrl(generatedUrl);
+      }
       await loadInvitations();
 
       if (payload.emailSent) {
@@ -378,127 +389,79 @@ export default function FamilyManagementPage() {
     return <SkeletonCards count={2} />;
   }
 
+  const handleCopyRawUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId("latest");
+      showToast(t.common.copied, "success");
+      window.setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      showToast(t.errors.generic, "error");
+    }
+  };
+
   return (
-    <div className="space-y-6">
-      <PageHeader title={t.family.title} subtitle={t.family.subtitle} />
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* Compact Single-Row Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF2ED] text-[#2C4C3B]">
+            <Users className="h-3.5 w-3.5" />
+          </span>
+          <h1 className="truncate font-display text-lg font-bold tracking-tight text-[#1A1816] sm:text-xl">
+            {activeFamily ? activeFamily.name : t.family.title}
+          </h1>
+        </div>
+        {activeFamily && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleBannerFileChange}
+              className="hidden"
+              id="spotlight-banner-file-input"
+            />
+            <button
+              type="button"
+              id="upload-spotlight-banner-btn"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingBanner}
+              className="btn-secondary px-2.5 py-1.5 text-xs"
+            >
+              {uploadingBanner ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2C4C3B]" />
+              ) : (
+                <Camera className="h-3.5 w-3.5 text-[#2C4C3B]" />
+              )}
+              <span>
+                {uploadingBanner
+                  ? t.family.uploadingBanner
+                  : language === "es"
+                    ? "Portada"
+                    : "Banner"}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {activeFamily && (
         <>
-          {/* Spotlight Banner & Family Details */}
-          <section className="surface-card overflow-hidden rounded-3xl">
-            <div className="relative h-52 w-full bg-[#EAE4DB] sm:h-64">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={activeFamily.spotlight_banner_url || DEFAULT_BANNER_URL}
-                alt={activeFamily.name}
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1C1917]/75 via-[#1C1917]/20 to-transparent" />
-              <div className="absolute right-5 bottom-5 left-5 flex flex-wrap items-end justify-between gap-3 sm:right-7 sm:bottom-6 sm:left-7">
-                <div className="text-white">
-                  <p className="text-xs font-semibold tracking-wider text-white/80 uppercase">
-                    {t.family.spotlightSectionTitle}
-                  </p>
-                  <h2 className="mt-1 font-display text-2xl font-bold">
-                    {activeFamily.name}
-                  </h2>
-                </div>
-
-                <div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={handleBannerFileChange}
-                    className="hidden"
-                    id="spotlight-banner-file-input"
-                  />
-                  <button
-                    type="button"
-                    id="upload-spotlight-banner-btn"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploadingBanner}
-                    className="inline-flex items-center gap-2 rounded-xl bg-white/95 px-4 py-2 text-xs font-semibold text-[#1C1917] shadow-md backdrop-blur-sm transition hover:bg-white cursor-pointer disabled:opacity-60"
-                  >
-                    {uploadingBanner ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin text-[#2D5A47]" />
-                        <span>{t.family.uploadingBanner}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Camera className="h-4 w-4 text-[#2D5A47]" />
-                        <span>
-                          {activeFamily.spotlight_banner_url
-                            ? t.family.changeBanner
-                            : t.family.uploadBanner}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-5 sm:p-6">
-              <p className="text-xs text-[#78716C]">{t.family.bannerHint}</p>
-              <form
-                onSubmit={handleRenameFamily}
-                className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
-              >
-                <div className="flex-1">
-                  <label
-                    htmlFor="edit-family-name"
-                    className="mb-1.5 block text-xs font-semibold text-[#57534E]"
-                  >
-                    {t.family.familyNameLabel}
-                  </label>
-                  <input
-                    id="edit-family-name"
-                    type="text"
-                    required
-                    value={familyNameInput}
-                    onChange={(e) =>
-                      setDraftFamilyName({
-                        familyId: activeFamily.id,
-                        value: e.target.value,
-                      })
-                    }
-                    className="input-base"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={
-                    savingName ||
-                    !familyNameInput.trim() ||
-                    familyNameInput.trim() === activeFamily.name
-                  }
-                  className="btn-primary sm:shrink-0"
-                >
-                  {savingName ? t.common.saving : t.family.saveNameButton}
-                </button>
-              </form>
-            </div>
-          </section>
-
-          {/* Members & Invitations Grid */}
-          <div className="grid gap-6 lg:grid-cols-12">
-            {/* Members Roster */}
-            <section className="surface-card rounded-2xl p-5 sm:p-6 lg:col-span-7">
-              <div className="flex items-center gap-2.5">
-                <Users className="h-5 w-5 text-[#2D5A47]" />
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#1C1917]">
-                    {t.family.membersTitle} ({members.length})
-                  </h2>
-                  <p className="text-xs text-[#6B655E]">
-                    {t.family.membersSubtitle}
-                  </p>
-                </div>
+          {/* Primary Single-Screen Grid: Compact Member Roster + Instant Invite Generation */}
+          <div className="grid gap-2.5 sm:gap-4 lg:grid-cols-12">
+            {/* Compact Member Roster Cards */}
+            <section className="surface-card rounded-2xl p-3 sm:p-4 lg:col-span-7">
+              <div className="flex items-center justify-between gap-2 pb-2">
+                <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
+                  {t.family.membersTitle} ({members.length})
+                </h2>
+                <span className="rounded-full bg-[#EAF2ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#1F3A2C]">
+                  {isCurrentUserAdmin ? t.common.admin : t.common.member}
+                </span>
               </div>
 
-              <ul className="mt-5 divide-y divide-[#EFEAE2]">
+              <ul className="space-y-1.5">
                 {members.map((member) => {
                   const isSelf = member.user_id === profile.id;
                   const displayName =
@@ -510,42 +473,41 @@ export default function FamilyManagementPage() {
                   return (
                     <li
                       key={member.id}
-                      className="flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] bg-[#FAF8F5] px-2.5 py-2"
                     >
-                      <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
                         <Avatar
                           src={member.profile?.avatar_url}
                           name={displayName}
-                          size="md"
+                          size="sm"
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-semibold text-[#1C1917]">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-xs font-bold text-[#1A1816] sm:text-sm">
                               {displayName}
                             </p>
                             {isSelf && (
-                              <span className="rounded-full bg-[#F3EFE9] px-2 py-0.5 text-[10px] font-semibold text-[#57534E]">
+                              <span className="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[9.5px] font-semibold text-[#524D47] ring-1 ring-black/[0.06]">
                                 {t.common.you}
                               </span>
                             )}
                           </div>
-                          <p className="truncate text-xs text-[#6B655E]">
-                            {member.profile?.email} · {t.family.joinedOn}{" "}
-                            {formatDate(member.joined_at)}
+                          <p className="truncate text-[11px] text-[#78726A]">
+                            {member.profile?.email}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 self-end sm:self-center">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
                             member.role === "admin"
-                              ? "bg-[#E9F2EE] text-[#234738]"
-                              : "bg-[#F3EFE9] text-[#57534E]"
+                              ? "bg-[#EAF2ED] text-[#1F3A2C]"
+                              : "bg-white text-[#524D47] ring-1 ring-black/[0.06]"
                           }`}
                         >
                           {member.role === "admin" && (
-                            <Shield className="h-3 w-3" />
+                            <Shield className="h-2.5 w-2.5" />
                           )}
                           {member.role === "admin"
                             ? t.common.admin
@@ -562,7 +524,7 @@ export default function FamilyManagementPage() {
                                 member.role === "admin" ? "member" : "admin"
                               )
                             }
-                            className="rounded-lg border border-[#DFD8CE] bg-white px-2.5 py-1 text-xs font-medium text-[#57534E] transition hover:bg-[#F5F2EC] hover:text-[#1C1917] cursor-pointer disabled:opacity-50"
+                            className="hidden rounded-lg border border-black/[0.09] bg-white px-2 py-1 text-[11px] font-medium text-[#524D47] transition hover:bg-[#F3EFE8] hover:text-[#1A1816] sm:inline-flex cursor-pointer disabled:opacity-50"
                           >
                             {member.role === "admin"
                               ? t.family.makeMember
@@ -583,12 +545,12 @@ export default function FamilyManagementPage() {
                                 ? t.family.leaveFamily
                                 : t.family.removeMember
                             }
-                            className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#FDF5F3] hover:text-[#C86D51] cursor-pointer disabled:opacity-50"
+                            className="rounded-lg p-1 text-[#78726A] transition hover:bg-[#FDF5F3] hover:text-[#C45D3E] cursor-pointer disabled:opacity-50"
                           >
                             {isSelf ? (
-                              <UserMinus className="h-4 w-4" />
+                              <UserMinus className="h-3.5 w-3.5" />
                             ) : (
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             )}
                           </button>
                         ) : null}
@@ -599,101 +561,112 @@ export default function FamilyManagementPage() {
               </ul>
             </section>
 
-            {/* Email Invitation Form & History */}
-            <section className="surface-card rounded-2xl p-5 sm:p-6 lg:col-span-5">
-              <div className="flex items-center gap-2.5">
-                <Mail className="h-5 w-5 text-[#2D5A47]" />
-                <div>
-                  <h2 className="font-display text-base font-bold text-[#1C1917]">
-                    {t.family.inviteTitle}
-                  </h2>
-                  <p className="text-xs text-[#6B655E]">
-                    {t.family.inviteSubtitle}
-                  </p>
-                </div>
+            {/* Instant Invite Generation + Copyable Link Fallback */}
+            <section className="surface-card rounded-2xl p-3 sm:p-4 lg:col-span-5">
+              <div className="flex items-center gap-2 pb-2">
+                <Mail className="h-4 w-4 text-[#2C4C3B]" />
+                <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
+                  {t.family.inviteTitle}
+                </h2>
               </div>
 
-              <form onSubmit={handleSendInvite} className="mt-5 space-y-3">
-                <div>
-                  <label
-                    htmlFor="invite-email-input"
-                    className="mb-1 block text-xs font-semibold text-[#57534E]"
-                  >
-                    {t.family.emailLabel}
-                  </label>
-                  <input
-                    id="invite-email-input"
-                    type="email"
-                    required
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder={t.family.emailPlaceholder}
-                    className="input-base"
-                  />
-                </div>
+              <form onSubmit={handleSendInvite} className="space-y-2">
+                <input
+                  id="invite-email-input"
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder={t.family.emailPlaceholder}
+                  aria-label={t.family.emailLabel}
+                  className="input-base py-2"
+                />
 
-                <div>
-                  <label
-                    htmlFor="invite-role-select"
-                    className="mb-1 block text-xs font-semibold text-[#57534E]"
-                  >
-                    {t.family.roleLabel}
-                  </label>
+                <div className="grid grid-cols-2 gap-2">
                   <select
                     id="invite-role-select"
+                    aria-label={t.family.roleLabel}
                     value={inviteRole}
                     onChange={(e) =>
                       setInviteRole(e.target.value as FamilyRole)
                     }
-                    className="input-base"
+                    className="input-base py-2"
                   >
                     <option value="member">{t.common.member}</option>
                     <option value="admin">{t.common.admin}</option>
                   </select>
-                </div>
 
-                <button
-                  type="submit"
-                  id="send-invite-button"
-                  disabled={sendingInvite || !inviteEmail.trim()}
-                  className="btn-primary w-full"
-                >
-                  {sendingInvite ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>{t.family.sendingInvite}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mail className="h-4 w-4" />
-                      <span>{t.family.sendInviteButton}</span>
-                    </>
-                  )}
-                </button>
+                  <button
+                    type="submit"
+                    id="send-invite-button"
+                    disabled={sendingInvite || !inviteEmail.trim()}
+                    className="btn-primary w-full py-2 text-xs sm:text-sm"
+                  >
+                    {sendingInvite ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>{t.family.sendingInvite}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mail className="h-3.5 w-3.5" />
+                        <span>
+                          {language === "es" ? "Invitar" : "Send Invite"}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </form>
 
-              {/* Invitations History */}
-              <div className="mt-6 border-t border-[#EFEAE2] pt-5">
-                <h3 className="text-xs font-semibold tracking-wider text-[#6B655E] uppercase">
+              {/* Instant Copyable Invite Link Fallback Banner */}
+              {latestInviteUrl && (
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#C6DAD0] bg-[#EAF2ED] px-2.5 py-2">
+                  <span className="truncate text-[11px] font-medium text-[#1F3A2C]">
+                    {latestInviteUrl}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRawUrl(latestInviteUrl)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-[#1F3A2C] shadow-2xs transition hover:bg-[#FAF8F5] cursor-pointer"
+                  >
+                    {copiedId === "latest" ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#2C4C3B]" />
+                        <span>{t.common.copied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3 text-[#2C4C3B]" />
+                        <span>{t.common.copyLink}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {/* Pending & Recent Invitations */}
+              <div className="mt-3 border-t border-black/[0.06] pt-2.5">
+                <h3 className="text-[10.5px] font-bold tracking-[0.08em] text-[#78726A] uppercase">
                   {t.family.invitationsHistoryTitle}
                 </h3>
 
                 {loadingInvites ? (
-                  <div className="flex justify-center py-6">
-                    <Loader2 className="h-4 w-4 animate-spin text-[#78716C]" />
+                  <div className="flex justify-center py-4">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#78726A]" />
                   </div>
                 ) : invitations.length === 0 ? (
-                  <p className="mt-3 text-xs text-[#78716C]">
+                  <p className="mt-2 text-xs text-[#78726A]">
                     {t.family.noInvitations}
                   </p>
                 ) : (
-                  <ul className="mt-3 space-y-2.5">
-                    {invitations.map((invite) => {
+                  <ul className="mt-2 space-y-1.5">
+                    {invitations.slice(0, 5).map((invite) => {
                       const statusStyle =
                         invite.status === "accepted"
-                          ? "bg-[#E9F2EE] text-[#234738]"
+                          ? "bg-[#EAF2ED] text-[#1F3A2C]"
                           : invite.status === "expired"
-                            ? "bg-[#F3EFE9] text-[#78716C]"
+                            ? "bg-[#F3EFE8] text-[#78726A]"
                             : "bg-[#FAF4E6] text-[#855F1C]";
 
                       const statusLabel =
@@ -706,14 +679,14 @@ export default function FamilyManagementPage() {
                       return (
                         <li
                           key={invite.id}
-                          className="rounded-xl border border-[#EFEAE2] bg-[#FAF8F5]/70 p-3"
+                          className="rounded-xl border border-black/[0.06] bg-[#FAF8F5] px-2.5 py-2"
                         >
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-[#1C1917]">
+                              <p className="truncate text-xs font-semibold text-[#1A1816]">
                                 {invite.invited_email}
                               </p>
-                              <p className="mt-0.5 text-[11px] text-[#78716C]">
+                              <p className="text-[10.5px] text-[#78726A]">
                                 {invite.role === "admin"
                                   ? t.common.admin
                                   : t.common.member}{" "}
@@ -728,20 +701,20 @@ export default function FamilyManagementPage() {
                           </div>
 
                           {invite.status === "pending" && (
-                            <div className="mt-2.5 flex items-center gap-2">
+                            <div className="mt-1.5 flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => void handleCopyInviteLink(invite)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#DFD8CE] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1C1917] transition hover:bg-[#F3EFE9] cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-black/[0.09] bg-white px-2 py-1 text-[11px] font-semibold text-[#1A1816] transition hover:bg-[#F3EFE8] cursor-pointer"
                               >
                                 {copiedId === invite.id ? (
                                   <>
-                                    <Check className="h-3 w-3 text-[#2D5A47]" />
+                                    <Check className="h-3 w-3 text-[#2C4C3B]" />
                                     <span>{t.common.copied}</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Copy className="h-3 w-3 text-[#78716C]" />
+                                    <Copy className="h-3 w-3 text-[#78726A]" />
                                     <span>{t.common.copyLink}</span>
                                   </>
                                 )}
@@ -754,7 +727,7 @@ export default function FamilyManagementPage() {
                                   onClick={() =>
                                     void handleExpireInvite(invite.id)
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[#78716C] transition hover:bg-[#FDF5F3] hover:text-[#C86D51] cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[#78726A] transition hover:bg-[#FDF5F3] hover:text-[#C45D3E] cursor-pointer"
                                 >
                                   <XCircle className="h-3 w-3" />
                                   <span>{t.family.revokeInvite}</span>
@@ -771,31 +744,78 @@ export default function FamilyManagementPage() {
             </section>
           </div>
 
+          {/* Compact Spotlight Banner & Family Rename */}
+          <section className="surface-card overflow-hidden rounded-2xl">
+            <div className="relative h-28 w-full bg-[#EAE4DB] sm:h-36">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={activeFamily.spotlight_banner_url || DEFAULT_BANNER_URL}
+                alt={activeFamily.name}
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#1A1816]/70 via-[#1A1816]/15 to-transparent" />
+              <div className="absolute right-3 bottom-2.5 left-3 flex items-end justify-between gap-2 text-white sm:right-4 sm:left-4">
+                <p className="truncate font-display text-sm font-bold sm:text-base">
+                  {t.family.spotlightSectionTitle}
+                </p>
+                <span className="text-[11px] text-white/85">
+                  {activeFamily.name}
+                </span>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleRenameFamily}
+              className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:p-4"
+            >
+              <input
+                id="edit-family-name"
+                type="text"
+                required
+                aria-label={t.family.familyNameLabel}
+                value={familyNameInput}
+                onChange={(e) =>
+                  setDraftFamilyName({
+                    familyId: activeFamily.id,
+                    value: e.target.value,
+                  })
+                }
+                className="input-base flex-1 py-2"
+              />
+              <button
+                type="submit"
+                disabled={
+                  savingName ||
+                  !familyNameInput.trim() ||
+                  familyNameInput.trim() === activeFamily.name
+                }
+                className="btn-primary py-2 text-xs sm:shrink-0 sm:text-sm"
+              >
+                {savingName ? t.common.saving : t.family.saveNameButton}
+              </button>
+            </form>
+          </section>
+
           {/* Admin-Only Module Visibility Controls */}
           {isCurrentUserAdmin && (
             <section
               id="module-visibility"
-              className="surface-card rounded-2xl p-5 sm:p-6"
+              className="surface-card rounded-2xl p-3 sm:p-4"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5">
-                  <SlidersHorizontal className="mt-0.5 h-5 w-5 shrink-0 text-[#2D5A47]" />
-                  <div>
-                    <h2 className="font-display text-base font-bold text-[#1C1917]">
-                      {t.family.modules.title}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#6B655E]">
-                      {t.family.modules.subtitle}
-                    </p>
-                  </div>
+              <div className="flex items-center justify-between gap-2 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 shrink-0 text-[#2C4C3B]" />
+                  <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
+                    {t.family.modules.title}
+                  </h2>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#E9F2EE] px-2.5 py-1 text-[11px] font-semibold text-[#234738]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#1F3A2C]">
                   <Shield className="h-3 w-3" />
                   {t.family.modules.adminOnlyBadge}
                 </span>
               </div>
 
-              <div className="mt-5 divide-y divide-[#EFEAE2]">
+              <div className="divide-y divide-black/[0.06]">
                 {(
                   [
                     {
@@ -828,13 +848,13 @@ export default function FamilyManagementPage() {
                   return (
                     <div
                       key={item.key}
-                      className="flex items-center justify-between gap-4 py-3.5 first:pt-0 last:pb-0"
+                      className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#1C1917]">
+                        <p className="text-xs font-semibold text-[#1A1816] sm:text-sm">
                           {item.title}
                         </p>
-                        <p className="mt-0.5 text-xs leading-relaxed text-[#6B655E]">
+                        <p className="mt-0.5 line-clamp-1 text-[11px] text-[#78726A]">
                           {item.desc}
                         </p>
                       </div>
@@ -847,13 +867,13 @@ export default function FamilyManagementPage() {
                         onClick={() =>
                           void handleToggleModule(item.key, !item.enabled)
                         }
-                        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition cursor-pointer disabled:opacity-60 ${
-                          item.enabled ? "bg-[#2D5A47]" : "bg-[#D5CDC1]"
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition cursor-pointer disabled:opacity-60 ${
+                          item.enabled ? "bg-[#2C4C3B]" : "bg-[#D5CDC1]"
                         }`}
                       >
                         <span
-                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
-                            item.enabled ? "translate-x-6" : "translate-x-1"
+                          className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition ${
+                            item.enabled ? "translate-x-5.5" : "translate-x-1"
                           }`}
                         />
                       </button>
@@ -869,50 +889,39 @@ export default function FamilyManagementPage() {
       {/* Create New Family Group */}
       <section
         id="create-family"
-        className="surface-card rounded-2xl p-5 sm:p-6"
+        className="surface-card rounded-2xl p-3 sm:p-4"
       >
-        <h2 className="font-display text-base font-bold text-[#1C1917]">
+        <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
           {t.family.createNewTitle}
         </h2>
-        <p className="mt-1 text-xs text-[#6B655E]">
-          {t.family.createNewSubtitle}
-        </p>
-
         <form
           onSubmit={handleCreateFamily}
-          className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+          className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center"
         >
-          <div className="flex-1">
-            <label
-              htmlFor="new-family-name-input"
-              className="mb-1.5 block text-xs font-semibold text-[#57534E]"
-            >
-              {t.family.familyNameLabel}
-            </label>
-            <input
-              id="new-family-name-input"
-              type="text"
-              required
-              value={newFamilyName}
-              onChange={(e) => setNewFamilyName(e.target.value)}
-              placeholder={t.family.familyNamePlaceholder}
-              className="input-base"
-            />
-          </div>
+          <input
+            id="new-family-name-input"
+            type="text"
+            required
+            aria-label={t.family.familyNameLabel}
+            value={newFamilyName}
+            onChange={(e) => setNewFamilyName(e.target.value)}
+            placeholder={t.family.familyNamePlaceholder}
+            className="input-base flex-1 py-2"
+          />
           <button
             type="submit"
             id="create-family-button"
             disabled={creatingFamily || !newFamilyName.trim()}
-            className="btn-primary sm:shrink-0"
+            className="btn-primary py-2 text-xs sm:shrink-0 sm:text-sm"
           >
             {creatingFamily ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>{t.common.creating}</span>
               </>
             ) : (
               <>
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
                 <span>{t.family.createFamilyButton}</span>
               </>
             )}

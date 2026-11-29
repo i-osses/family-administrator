@@ -108,11 +108,16 @@ const CATEGORY_STYLES: Record<HabitCategory, string> = {
   other: "bg-[#F4F2EF] text-[#57534E] border-[#DFDAD3]",
 };
 
-export function PersonalHabitsTasks() {
+export function PersonalHabitsTasks({
+  autoOpenTask = false,
+}: {
+  autoOpenTask?: boolean;
+} = {}) {
   const { language, t, formatDate } = useLanguage();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const { profile, activeFamily } = useFamily();
+  const autoOpenedRef = React.useRef(false);
 
   const [items, setItems] = useState<PersonalHabit[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,6 +169,24 @@ export function PersonalHabitsTasks() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadHabits]);
+
+  useEffect(() => {
+    if (!autoOpenTask || autoOpenedRef.current || loading) return;
+    autoOpenedRef.current = true;
+    const timer = window.setTimeout(() => {
+      setEditingItem(null);
+      setKind("task");
+      setTitle("");
+      setCadence("once");
+      setCategory("personal");
+      setReminderTime("");
+      setDueDate("");
+      setPrivateNotes("");
+      setAllowShare(false);
+      setModalOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoOpenTask, loading]);
 
   const filteredItems = useMemo(() => {
     if (filterKind === "all") return items;
@@ -659,45 +682,9 @@ export function PersonalHabitsTasks() {
       >
         <form
           onSubmit={handleSave}
-          className="box-border w-full max-w-full min-w-0 space-y-4"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
-          {/* Kind Toggle */}
-          <div className="min-w-0">
-            <span className="mb-1.5 block text-xs font-semibold text-[#57534E]">
-              {t.mySpace.habits.kindLabel}
-            </span>
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F4F0EA] p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setKind("habit");
-                  if (cadence === "once") setCadence("daily");
-                }}
-                className={`rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
-                  kind === "habit"
-                    ? "bg-white text-[#2D5A47] shadow-xs"
-                    : "text-[#6B655E]"
-                }`}
-              >
-                {t.mySpace.habits.kindHabit}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setKind("task");
-                  setCadence("once");
-                }}
-                className={`rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
-                  kind === "task"
-                    ? "bg-white text-[#1C1917] shadow-xs"
-                    : "text-[#6B655E]"
-                }`}
-              >
-                {t.mySpace.habits.kindTask}
-              </button>
-            </div>
-          </div>
-
+          {/* Text Input First (Keyboard-Safe Top Position on iOS) */}
           <div className="min-w-0">
             <label
               htmlFor="habit-title-input"
@@ -718,6 +705,40 @@ export function PersonalHabitsTasks() {
               }
               className="input-base"
             />
+          </div>
+
+          {/* Kind Toggle */}
+          <div className="min-w-0">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F3EFE8] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setKind("habit");
+                  if (cadence === "once") setCadence("daily");
+                }}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  kind === "habit"
+                    ? "bg-white text-[#2C4C3B] shadow-xs"
+                    : "text-[#6B655E]"
+                }`}
+              >
+                {t.mySpace.habits.kindHabit}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setKind("task");
+                  setCadence("once");
+                }}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  kind === "task"
+                    ? "bg-white text-[#1A1816] shadow-xs"
+                    : "text-[#6B655E]"
+                }`}
+              >
+                {t.mySpace.habits.kindTask}
+              </button>
+            </div>
           </div>
 
           <div className="grid w-full max-w-full grid-cols-1 gap-3 sm:grid-cols-2">

@@ -1,7 +1,7 @@
 export const COLOR_SWATCHES = [
-  "#2D5A47", // Sage forest
+  "#2C4C3B", // Deep forest green
   "#3B6998", // Slate blue
-  "#C86D51", // Warm terracotta
+  "#C45D3E", // Warm terracotta
   "#B8862D", // Soft ochre
   "#9E4F73", // Dusty plum
   "#2C7A7B", // Deep teal
@@ -10,16 +10,32 @@ export const COLOR_SWATCHES = [
 ] as const;
 
 export const LEGACY_CALENDAR_COLORS: Record<string, string> = {
-  family: "#2D5A47",
+  family: "#2C4C3B",
   school: "#3B6998",
-  health: "#C86D51",
+  health: "#C45D3E",
   chores: "#B8862D",
   celebration: "#9E4F73",
   travel: "#2C7A7B",
   church: "#9E4F73",
-  activities: "#C86D51",
+  activities: "#C45D3E",
   other: "#78716C",
 };
+
+export function getMemberColor(
+  userId?: string | null,
+  orderedMemberIds?: string[]
+): string {
+  if (!userId) return COLOR_SWATCHES[0];
+  if (orderedMemberIds && orderedMemberIds.length > 0) {
+    const idx = orderedMemberIds.indexOf(userId);
+    if (idx >= 0) return COLOR_SWATCHES[idx % COLOR_SWATCHES.length];
+  }
+  let hash = 0;
+  for (let i = 0; i < userId.length; i++) {
+    hash = (hash * 31 + userId.charCodeAt(i)) >>> 0;
+  }
+  return COLOR_SWATCHES[hash % COLOR_SWATCHES.length];
+}
 
 export function resolveCategoryColor(
   categoryName: string,
