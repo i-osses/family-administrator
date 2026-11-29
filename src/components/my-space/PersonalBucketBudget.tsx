@@ -21,7 +21,9 @@ import { createClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { Modal } from "@/components/ui/Modal";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import type {
   PersonalBucket,
   PersonalBucketTransaction,
@@ -67,6 +69,7 @@ function calculateSplit(
 export function PersonalBucketBudget() {
   const { t, formatCurrency, formatDate } = useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { profile } = useFamily();
 
   const [loading, setLoading] = useState(true);
@@ -568,7 +571,12 @@ export function PersonalBucketBudget() {
   };
 
   const handleDeleteIncome = async (id: string) => {
-    if (!window.confirm(t.mySpace.budget.confirmDeleteIncome)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.mySpace.budget.confirmDeleteIncome,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_income_entries")
@@ -583,7 +591,12 @@ export function PersonalBucketBudget() {
   };
 
   const handleDeleteTx = async (id: string) => {
-    if (!window.confirm(t.mySpace.budget.confirmDeleteTx)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.mySpace.budget.confirmDeleteTx,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_bucket_transactions")
@@ -598,7 +611,12 @@ export function PersonalBucketBudget() {
   };
 
   const handleDeleteRecurring = async (id: string) => {
-    if (!window.confirm(t.mySpace.budget.confirmDeleteRecurring)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.mySpace.budget.confirmDeleteRecurring,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_recurring_expenses")
@@ -620,11 +638,7 @@ export function PersonalBucketBudget() {
   }, [tithingDraft, investmentDraft, savingsDraft]);
 
   if (loading) {
-    return (
-      <div className="surface-card flex h-56 items-center justify-center rounded-2xl">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={4} />;
   }
 
   const bucketCards: {
@@ -670,14 +684,14 @@ export function PersonalBucketBudget() {
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Section Header & Actions */}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div>
-          <h2 className="font-display text-lg font-bold text-[#1C1917] sm:text-xl">
+    <div className="space-y-5">
+      {/* Compact Unified Action Toolbar */}
+      <div className="surface-card flex flex-col justify-between gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-center sm:p-4">
+        <div className="min-w-0">
+          <h2 className="font-display text-base font-bold text-[#1A1816] sm:text-lg">
             {t.mySpace.budget.heading}
           </h2>
-          <p className="mt-0.5 text-xs text-[#57534E] sm:text-sm">
+          <p className="mt-0.5 text-xs text-[#6B655E]">
             {t.mySpace.budget.subheading}
           </p>
         </div>
@@ -687,7 +701,7 @@ export function PersonalBucketBudget() {
             type="button"
             id="configure-bucket-splits-btn"
             onClick={openSplitsModal}
-            className="btn-secondary text-xs sm:text-sm"
+            className="btn-secondary px-3 py-2 text-xs sm:text-sm"
           >
             <SlidersHorizontal className="h-4 w-4 text-[#57534E]" />
             <span>{t.mySpace.budget.configureSplits}</span>
@@ -696,16 +710,16 @@ export function PersonalBucketBudget() {
             type="button"
             id="record-bucket-disbursement-btn"
             onClick={() => openDisbursementModal("free_to_spend")}
-            className="btn-secondary text-xs sm:text-sm"
+            className="btn-secondary px-3 py-2 text-xs sm:text-sm"
           >
-            <ArrowUpRight className="h-4 w-4 text-[#C86D51]" />
+            <ArrowUpRight className="h-4 w-4 text-[#C45D3E]" />
             <span>{t.mySpace.budget.quickSpend}</span>
           </button>
           <button
             type="button"
             id="record-personal-income-btn"
             onClick={() => setIncomeOpen(true)}
-            className="btn-primary text-xs sm:text-sm"
+            className="btn-primary px-3.5 py-2 text-xs sm:text-sm"
           >
             <ArrowDownLeft className="h-4 w-4" />
             <span>{t.mySpace.budget.recordIncome}</span>

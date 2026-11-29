@@ -68,8 +68,8 @@ export function GoogleSignInButton({
 
   const buttonClasses =
     variant === "primary"
-      ? "bg-[#2D5A47] text-white hover:bg-[#234738] shadow-sm hover:shadow-md"
-      : "bg-white text-[#1C1917] border border-[#D5CDC1] hover:bg-[#F5F2EC] shadow-xs";
+      ? "bg-[#245340] text-white hover:bg-[#1B4132] shadow-sm hover:shadow-md"
+      : "bg-white text-[#1A1816] border border-[#DDD6CA] hover:bg-[#F3EFE8] shadow-xs";
 
   return (
     <button

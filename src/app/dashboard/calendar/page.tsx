@@ -21,7 +21,11 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
 import { Modal } from "@/components/ui/Modal";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { COLOR_SWATCHES, resolveCategoryColor } from "@/lib/constants";
 import type {
   CalendarEvent,
@@ -198,6 +202,7 @@ function expandEventsForRange(
 export default function CalendarPage() {
   const { t, tv, locale, formatDate, formatTime } = useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { profile, activeFamily, loadingFamilies } = useFamily();
 
   const today = useMemo(() => new Date(), []);
@@ -540,7 +545,12 @@ export default function CalendarPage() {
   };
 
   const handleDeleteEvent = async (eventId: string) => {
-    if (!window.confirm(t.calendar.confirmDeleteEvent)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.calendar.confirmDeleteEvent,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("calendar_events")
@@ -584,7 +594,12 @@ export default function CalendarPage() {
   };
 
   const handleDeleteCategory = async (cat: FamilyCalendarCategory) => {
-    if (!window.confirm(tv.calendarExt.confirmDeleteCategory)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: tv.calendarExt.confirmDeleteCategory,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("family_calendar_categories")
@@ -622,11 +637,7 @@ export default function CalendarPage() {
   }, [categories]);
 
   if (loadingFamilies) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={2} />;
   }
 
   if (!activeFamily) {
@@ -635,36 +646,32 @@ export default function CalendarPage() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#1C1917] sm:text-3xl">
-            {t.calendar.title}
-          </h1>
-          <p className="mt-1 text-sm text-[#57534E]">{t.calendar.subtitle}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            id="manage-calendar-categories-btn"
-            onClick={() => setCatModalOpen(true)}
-            className="btn-secondary text-xs sm:text-sm"
-          >
-            <Tag className="h-4 w-4 text-[#2D5A47]" />
-            <span>{tv.calendarExt.manageCategories}</span>
-          </button>
-          <button
-            type="button"
-            id="new-calendar-event-btn"
-            onClick={() => openCreateModal(selectedDayKey)}
-            className="btn-primary text-xs sm:text-sm"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{t.calendar.newEvent}</span>
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={t.calendar.title}
+        subtitle={t.calendar.subtitle}
+        actions={
+          <>
+            <button
+              type="button"
+              id="manage-calendar-categories-btn"
+              onClick={() => setCatModalOpen(true)}
+              className="btn-secondary text-xs sm:text-sm"
+            >
+              <Tag className="h-4 w-4 text-[#245340]" />
+              <span>{tv.calendarExt.manageCategories}</span>
+            </button>
+            <button
+              type="button"
+              id="new-calendar-event-btn"
+              onClick={() => openCreateModal(selectedDayKey)}
+              className="btn-primary text-xs sm:text-sm"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{t.calendar.newEvent}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Controls Bar */}
       <div className="surface-card space-y-3 rounded-2xl p-4">
@@ -783,14 +790,14 @@ export default function CalendarPage() {
         </div>
 
         {/* Custom Category Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
             onClick={() => setCategoryFilter("all")}
             className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
               categoryFilter === "all"
-                ? "bg-[#1C1917] text-white"
-                : "bg-[#F4F0EA] text-[#57534E] hover:bg-[#EAE4DB]"
+                ? "bg-[#1A1816] text-white"
+                : "bg-[#F3EFE8] text-[#57534E] hover:bg-[#EAE4DB]"
             }`}
           >
             {t.calendar.allCategories}
@@ -807,7 +814,7 @@ export default function CalendarPage() {
                 }
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
                   active
-                    ? "border-[#1C1917] bg-[#1C1917] text-white"
+                    ? "border-[#1A1816] bg-[#1A1816] text-white"
                     : "border-[#E7E1D8] bg-white text-[#57534E] hover:bg-[#FAF8F5]"
                 }`}
               >
@@ -824,9 +831,7 @@ export default function CalendarPage() {
 
       {/* Main Calendar Body */}
       {loadingEvents ? (
-        <div className="surface-card flex h-72 items-center justify-center rounded-2xl">
-          <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-        </div>
+        <SkeletonCards count={2} />
       ) : viewMode === "month" ? (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Monthly Grid */}
@@ -936,11 +941,12 @@ export default function CalendarPage() {
 
             <div className="mt-4 flex-1">
               {selectedDayOccurrences.length === 0 ? (
-                <div className="flex h-40 flex-col items-center justify-center rounded-xl border border-dashed border-[#DFD8CE] bg-[#FAF8F5] p-4 text-center">
-                  <p className="text-sm text-[#6B655E]">
-                    {t.calendar.noEventsSelectedDay}
-                  </p>
-                </div>
+                <EmptyState
+                  compact
+                  tone="neutral"
+                  icon={<CalendarDays className="h-5 w-5" />}
+                  title={t.calendar.noEventsSelectedDay}
+                />
               ) : (
                 <ul className="space-y-3">
                   {selectedDayOccurrences.map((occ) => {

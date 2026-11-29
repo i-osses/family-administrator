@@ -20,7 +20,10 @@ import { createClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { Modal } from "@/components/ui/Modal";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import type {
   HabitCadence,
   HabitCategory,
@@ -108,6 +111,7 @@ const CATEGORY_STYLES: Record<HabitCategory, string> = {
 export function PersonalHabitsTasks() {
   const { language, t, formatDate } = useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { profile, activeFamily } = useFamily();
 
   const [items, setItems] = useState<PersonalHabit[]>([]);
@@ -362,7 +366,12 @@ export function PersonalHabitsTasks() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm(t.mySpace.habits.confirmDeleteHabit)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.mySpace.habits.confirmDeleteHabit,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_habits")
@@ -377,39 +386,13 @@ export function PersonalHabitsTasks() {
   };
 
   if (loading) {
-    return (
-      <div className="surface-card flex h-56 items-center justify-center rounded-2xl">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={4} />;
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div>
-          <h2 className="font-display text-lg font-bold text-[#1C1917] sm:text-xl">
-            {t.mySpace.habits.heading}
-          </h2>
-          <p className="mt-0.5 text-xs text-[#57534E] sm:text-sm">
-            {t.mySpace.habits.subheading}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          id="new-personal-habit-btn"
-          onClick={() => openCreateModal("habit")}
-          className="btn-primary self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.mySpace.habits.newItem}</span>
-        </button>
-      </div>
-
-      {/* Progress & Filter Bar */}
-      <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+    <div className="space-y-4">
+      {/* Unified Progress, Filter & Action Bar */}
+      <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 sm:p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
@@ -424,8 +407,8 @@ export function PersonalHabitsTasks() {
               onClick={() => setFilterKind(tab.id)}
               className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                 filterKind === tab.id
-                  ? "bg-[#1C1917] text-white"
-                  : "bg-[#F4F0EA] text-[#57534E] hover:bg-[#EAE4DB]"
+                  ? "bg-[#1A1816] text-white"
+                  : "bg-[#F1EEE8] text-[#524D47] hover:bg-[#E8E3DA]"
               }`}
             >
               {tab.label}
@@ -433,44 +416,52 @@ export function PersonalHabitsTasks() {
           ))}
         </div>
 
-        {habitProgress.total > 0 && (
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#E9F2EE] px-3 py-1 text-xs font-semibold text-[#234738]">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              {t.mySpace.habits.todayProgress}:{" "}
-              <strong className="tabular-nums">
+        <div className="flex flex-wrap items-center gap-2">
+          {habitProgress.total > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF3EE] px-3 py-1 text-xs font-semibold text-[#1B4132]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="tabular-nums">
                 {habitProgress.doneToday}/{habitProgress.total}
-              </strong>
+              </span>
             </span>
-          </div>
-        )}
-      </div>
-
-      {/* Habits & Tasks List */}
-      {items.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center rounded-3xl p-10 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E9F2EE] text-[#2D5A47]">
-            <Flame className="h-6 w-6" />
-          </div>
-          <h3 className="mt-4 font-display text-lg font-bold text-[#1C1917]">
-            {t.mySpace.habits.emptyTitle}
-          </h3>
-          <p className="mt-1.5 max-w-md text-sm text-[#57534E]">
-            {t.mySpace.habits.emptySubtitle}
-          </p>
+          )}
           <button
             type="button"
+            id="new-personal-habit-btn"
             onClick={() => openCreateModal("habit")}
-            className="btn-primary mt-5"
+            className="btn-primary py-2 text-xs sm:text-sm"
           >
             <Plus className="h-4 w-4" />
             <span>{t.mySpace.habits.newItem}</span>
           </button>
         </div>
+      </div>
+
+      {/* Habits & Tasks List */}
+      {items.length === 0 ? (
+        <EmptyState
+          tone="warm"
+          icon={<Flame className="h-6 w-6" />}
+          title={t.mySpace.habits.emptyTitle}
+          description={t.mySpace.habits.emptySubtitle}
+          action={
+            <button
+              type="button"
+              onClick={() => openCreateModal("habit")}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{t.mySpace.habits.newItem}</span>
+            </button>
+          }
+        />
       ) : filteredItems.length === 0 ? (
-        <div className="surface-card rounded-2xl p-8 text-center">
-          <p className="text-sm text-[#6B655E]">{t.common.noResults}</p>
-        </div>
+        <EmptyState
+          compact
+          tone="neutral"
+          icon={<Flame className="h-5 w-5" />}
+          title={t.common.noResults}
+        />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {filteredItems.map((item) => {

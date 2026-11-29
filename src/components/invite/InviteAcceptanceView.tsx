@@ -78,7 +78,7 @@ export function InviteAcceptanceView({
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF8F5]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5F0]">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-5 sm:px-6">
         <Link href="/">
           <BrandMark label={t.appName} />
@@ -89,10 +89,10 @@ export function InviteAcceptanceView({
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         {!invitation ? (
           <div className="surface-elevated w-full max-w-md rounded-3xl p-8 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FBF0EC] text-[#C86D51]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FBEFE9] text-[#C45D3E]">
               <XCircle className="h-6 w-6" />
             </div>
-            <h1 className="mt-5 font-display text-xl font-bold text-[#1C1917]">
+            <h1 className="mt-5 font-display text-xl font-bold text-[#1A1816]">
               {t.invite.notFoundTitle}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[#57534E]">
@@ -114,9 +114,9 @@ export function InviteAcceptanceView({
                 alt={invitation.family_name}
                 className="h-full w-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1C1917]/75 via-[#1C1917]/20 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#1A1816]/80 via-[#1A1816]/25 to-transparent" />
               <div className="absolute right-6 bottom-5 left-6 text-white">
-                <p className="text-xs font-semibold tracking-wider text-white/80 uppercase">
+                <p className="text-[11px] font-bold tracking-[0.14em] text-white/80 uppercase">
                   {t.invite.pageTitle}
                 </p>
                 <h1 className="mt-1 font-display text-2xl font-bold tracking-tight">
@@ -131,7 +131,7 @@ export function InviteAcceptanceView({
                   <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FAF4E6] text-[#B8862D]">
                     <Clock className="h-5 w-5" />
                   </div>
-                  <h2 className="mt-4 font-display text-lg font-bold text-[#1C1917]">
+                  <h2 className="mt-4 font-display text-lg font-bold text-[#1A1816]">
                     {t.invite.expiredTitle}
                   </h2>
                   <p className="mt-2 text-sm text-[#57534E]">
@@ -143,10 +143,10 @@ export function InviteAcceptanceView({
                 </div>
               ) : invitation.status === "accepted" ? (
                 <div className="text-center">
-                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E9F2EE] text-[#2D5A47]">
+                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-[#E7F2EC] text-[#245340]">
                     <CheckCircle2 className="h-5 w-5" />
                   </div>
-                  <h2 className="mt-4 font-display text-lg font-bold text-[#1C1917]">
+                  <h2 className="mt-4 font-display text-lg font-bold text-[#1A1816]">
                     {t.invite.alreadyAcceptedTitle}
                   </h2>
                   <p className="mt-2 text-sm text-[#57534E]">
@@ -159,22 +159,22 @@ export function InviteAcceptanceView({
                 </div>
               ) : (
                 <>
-                  <dl className="space-y-3 rounded-2xl border border-[#EFEAE2] bg-[#FAF8F5] p-4 text-sm">
+                  <dl className="space-y-3 rounded-2xl border border-[#ECE7DE] bg-[#F7F5F0] p-4 text-sm">
                     <div className="flex items-center justify-between gap-3">
                       <dt className="flex items-center gap-2 text-[#6B655E]">
-                        <Users className="h-4 w-4 text-[#2D5A47]" />
+                        <Users className="h-4 w-4 text-[#245340]" />
                         <span>{t.invite.invitedBy}</span>
                       </dt>
-                      <dd className="font-semibold text-[#1C1917]">
+                      <dd className="font-semibold text-[#1A1816]">
                         {invitation.inviter_name || t.common.unknownMember}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3">
                       <dt className="flex items-center gap-2 text-[#6B655E]">
-                        <Shield className="h-4 w-4 text-[#2D5A47]" />
+                        <Shield className="h-4 w-4 text-[#245340]" />
                         <span>{t.invite.roleAssigned}</span>
                       </dt>
-                      <dd className="rounded-full bg-[#E9F2EE] px-2.5 py-0.5 text-xs font-semibold text-[#234738]">
+                      <dd className="rounded-full bg-[#E7F2EC] px-2.5 py-0.5 text-xs font-semibold text-[#1B4132]">
                         {invitation.role === "admin"
                           ? t.common.admin
                           : t.common.member}
@@ -182,10 +182,10 @@ export function InviteAcceptanceView({
                     </div>
                     <div className="flex items-center justify-between gap-3">
                       <dt className="flex items-center gap-2 text-[#6B655E]">
-                        <Mail className="h-4 w-4 text-[#2D5A47]" />
+                        <Mail className="h-4 w-4 text-[#245340]" />
                         <span>{t.invite.invitedEmailLabel}</span>
                       </dt>
-                      <dd className="truncate font-medium text-[#1C1917]">
+                      <dd className="truncate font-medium text-[#1A1816]">
                         {invitation.invited_email}
                       </dd>
                     </div>

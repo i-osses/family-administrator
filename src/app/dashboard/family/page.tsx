@@ -22,6 +22,9 @@ import {
   type ModuleSettingsPatch,
 } from "@/components/dashboard/FamilyProvider";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { Avatar } from "@/components/ui/Avatar";
 import { DEFAULT_BANNER_URL } from "@/lib/constants";
 import type { FamilyInvitation, FamilyRole } from "@/types/database";
@@ -37,6 +40,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export default function FamilyManagementPage() {
   const { language, t, formatDate } = useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const {
     profile,
     activeFamily,
@@ -335,9 +339,14 @@ export default function FamilyManagementPage() {
   };
 
   const handleRemoveMember = async (memberId: string, isSelf: boolean) => {
-    const confirmed = window.confirm(
-      isSelf ? t.family.confirmLeaveFamily : t.family.confirmRemoveMember
-    );
+    const confirmed = await confirm({
+      title: isSelf ? t.family.leaveFamily : t.family.removeMember,
+      message: isSelf
+        ? t.family.confirmLeaveFamily
+        : t.family.confirmRemoveMember,
+      confirmLabel: isSelf ? t.family.leaveFamily : t.family.removeMember,
+      destructive: true,
+    });
     if (!confirmed) return;
 
     setBusyMemberId(memberId);
@@ -366,21 +375,12 @@ export default function FamilyManagementPage() {
   };
 
   if (loadingFamilies) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={2} />;
   }
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[#1C1917] sm:text-3xl">
-          {t.family.title}
-        </h1>
-        <p className="mt-1 text-sm text-[#57534E]">{t.family.subtitle}</p>
-      </header>
+      <PageHeader title={t.family.title} subtitle={t.family.subtitle} />
 
       {activeFamily && (
         <>

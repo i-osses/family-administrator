@@ -27,8 +27,11 @@ import { createClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { Modal } from "@/components/ui/Modal";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { Avatar } from "@/components/ui/Avatar";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { COLOR_SWATCHES, resolveCategoryColor } from "@/lib/constants";
 import type {
   FamilyGoal,
@@ -67,6 +70,7 @@ function toDateOnly(isoOrDate: Date): string {
 export function PersonalMemoryVault() {
   const { t, tv, formatDate, formatTime } = useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { profile, activeFamily, members } = useFamily();
 
   const [loading, setLoading] = useState(true);
@@ -569,7 +573,12 @@ export function PersonalMemoryVault() {
   };
 
   const handleDeleteMemory = async (id: string) => {
-    if (!window.confirm(tv.vault.confirmDeleteMemory)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: tv.vault.confirmDeleteMemory,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_memories")
@@ -684,7 +693,12 @@ export function PersonalMemoryVault() {
   };
 
   const handleDeleteCategory = async (cat: PersonalMemoryCategory) => {
-    if (!window.confirm(tv.vault.confirmDeleteCategory)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: tv.vault.confirmDeleteCategory,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_memory_categories")
@@ -702,58 +716,21 @@ export function PersonalMemoryVault() {
   };
 
   if (loading) {
-    return (
-      <div className="surface-card flex h-56 items-center justify-center rounded-2xl">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={4} />;
   }
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div>
-          <h2 className="font-display text-lg font-bold text-[#1C1917] sm:text-xl">
-            {tv.vault.heading}
-          </h2>
-          <p className="mt-0.5 text-xs text-[#57534E] sm:text-sm">
-            {tv.vault.subheading}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            id="manage-memory-categories-btn"
-            onClick={() => setCatModalOpen(true)}
-            className="btn-secondary text-xs sm:text-sm"
-          >
-            <Tag className="h-4 w-4 text-[#2D5A47]" />
-            <span>{tv.vault.manageCategories}</span>
-          </button>
-          <button
-            type="button"
-            id="new-vault-memory-btn"
-            onClick={openCreateModal}
-            className="btn-primary text-xs sm:text-sm"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{tv.vault.newMemory}</span>
-          </button>
-        </div>
-      </div>
-
+    <div className="space-y-4">
       {/* Pending Tag Notifications (Copy-on-Confirm) */}
       {incomingTags.length > 0 && (
-        <section className="rounded-2xl border border-[#EAD9B0] bg-[#FAF4E6] p-4 space-y-3">
+        <section className="rounded-2xl border border-[#EAD9B0] bg-[#FAF4E6] p-4 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-bold text-[#855F1C]">
             <UserPlus className="h-4 w-4 shrink-0" />
             <span>
               {tv.vault.pendingTagsHeading} ({incomingTags.length})
             </span>
           </div>
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {incomingTags.map((tag) => {
               const tagger = memberLookup.get(tag.tagged_by);
               const isConfirming = confirmingTagId === tag.id;
@@ -763,16 +740,16 @@ export function PersonalMemoryVault() {
                   className="flex flex-col justify-between gap-3 rounded-xl bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs text-[#57534E]">
-                      <strong className="text-[#1C1917]">
+                    <p className="text-xs text-[#524D47]">
+                      <strong className="text-[#1A1816]">
                         {tagger?.name || t.common.unknownMember}
                       </strong>{" "}
                       {tv.vault.taggedYouIn}{" "}
-                      <strong className="text-[#1C1917]">
+                      <strong className="text-[#1A1816]">
                         &ldquo;{tag.memory_title_snapshot}&rdquo;
                       </strong>
                     </p>
-                    <p className="mt-0.5 text-[11px] text-[#78716C]">
+                    <p className="mt-0.5 text-[11px] text-[#78726A]">
                       {tag.memory_category_snapshot} ·{" "}
                       {formatDate(tag.memory_occurred_at_snapshot)}
                     </p>
@@ -799,7 +776,7 @@ export function PersonalMemoryVault() {
                     <button
                       type="button"
                       onClick={() => void handleDismissTag(tag.id)}
-                      className="rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#F3EFE9] hover:text-[#1C1917] cursor-pointer"
+                      className="rounded-lg p-1.5 text-[#78726A] transition hover:bg-[#F1EEE8] hover:text-[#1A1816] cursor-pointer"
                       aria-label={tv.vault.dismissTag}
                     >
                       <X className="h-4 w-4" />
@@ -812,28 +789,51 @@ export function PersonalMemoryVault() {
         </section>
       )}
 
-      {/* Instant Search Bar & Category Filter Pills */}
-      <div className="surface-card space-y-3 rounded-2xl p-4">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
-          <input
-            id="vault-instant-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={tv.vault.searchPlaceholder}
-            className="input-base pl-10"
-          />
+      {/* Unified Instant Search, Actions & Category Pill Bar */}
+      <div className="surface-card space-y-3 rounded-2xl p-3.5 sm:p-4">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78726A]" />
+            <input
+              id="vault-instant-search"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={tv.vault.searchPlaceholder}
+              className="input-base pl-10"
+            />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              id="manage-memory-categories-btn"
+              onClick={() => setCatModalOpen(true)}
+              className="btn-secondary flex-1 py-2 text-xs sm:flex-none sm:text-sm"
+            >
+              <Tag className="h-4 w-4 text-[#245340]" />
+              <span>{tv.vault.manageCategories}</span>
+            </button>
+            <button
+              type="button"
+              id="new-vault-memory-btn"
+              onClick={openCreateModal}
+              className="btn-primary flex-1 py-2 text-xs sm:flex-none sm:text-sm"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{tv.vault.newMemory}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
             onClick={() => setCategoryFilter("all")}
             className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
               categoryFilter === "all"
-                ? "bg-[#1C1917] text-white"
-                : "bg-[#F4F0EA] text-[#57534E] hover:bg-[#EAE4DB]"
+                ? "bg-[#1A1816] text-white"
+                : "bg-[#F1EEE8] text-[#524D47] hover:bg-[#E8E3DA]"
             }`}
           >
             {tv.vault.allCategories}
@@ -850,8 +850,8 @@ export function PersonalMemoryVault() {
                 }
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${
                   active
-                    ? "border-[#1C1917] bg-[#1C1917] text-white"
-                    : "border-[#E7E1D8] bg-white text-[#57534E] hover:bg-[#FAF8F5]"
+                    ? "border-[#1A1816] bg-[#1A1816] text-white"
+                    : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F4]"
                 }`}
               >
                 <span
@@ -867,29 +867,28 @@ export function PersonalMemoryVault() {
 
       {/* Memory Vault Cards */}
       {memories.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center rounded-3xl p-10 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E9F2EE] text-[#2D5A47]">
-            <BookMarked className="h-6 w-6" />
-          </div>
-          <h3 className="mt-4 font-display text-lg font-bold text-[#1C1917]">
-            {tv.vault.emptyTitle}
-          </h3>
-          <p className="mt-1.5 max-w-md text-sm text-[#57534E]">
-            {tv.vault.emptySubtitle}
-          </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="btn-primary mt-5"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{tv.vault.newMemory}</span>
-          </button>
-        </div>
+        <EmptyState
+          icon={<BookMarked className="h-6 w-6" />}
+          title={tv.vault.emptyTitle}
+          description={tv.vault.emptySubtitle}
+          action={
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{tv.vault.newMemory}</span>
+            </button>
+          }
+        />
       ) : filteredMemories.length === 0 ? (
-        <div className="surface-card rounded-2xl p-8 text-center">
-          <p className="text-sm text-[#6B655E]">{t.common.noResults}</p>
-        </div>
+        <EmptyState
+          compact
+          tone="neutral"
+          icon={<Search className="h-5 w-5" />}
+          title={t.common.noResults}
+        />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {filteredMemories.map((memory) => {
@@ -1309,7 +1308,7 @@ export function PersonalMemoryVault() {
               <span className="mb-1 block text-[11px] font-semibold text-[#57534E]">
                 {tv.vault.tagMembersLabel}
               </span>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {otherFamilyMembers.map((m) => {
                   const selected = taggedMemberIds.includes(m.user_id);
                   const displayName =

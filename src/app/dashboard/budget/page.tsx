@@ -19,7 +19,10 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
 import { Modal } from "@/components/ui/Modal";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/lib/constants";
 import type { BudgetEntry, BudgetType } from "@/types/database";
 
@@ -39,19 +42,20 @@ function monthKeyFromDate(date: Date) {
 }
 
 const BAR_COLORS = [
-  "bg-[#2D5A47]",
-  "bg-[#C86D51]",
+  "bg-[#245340]",
+  "bg-[#C45D3E]",
   "bg-[#3B6998]",
-  "bg-[#B8862D]",
+  "bg-[#B27E22]",
   "bg-[#2C7A7B]",
   "bg-[#9E4F73]",
-  "bg-[#78716C]",
+  "bg-[#78726A]",
 ];
 
 export default function BudgetPage() {
   const { t, locale, formatCurrency, formatDate, translateBudgetCategory } =
     useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { profile, activeFamily, members, loadingFamilies } = useFamily();
 
   const [selectedMonth, setSelectedMonth] = useState<Date>(() => {
@@ -293,7 +297,12 @@ export default function BudgetPage() {
   };
 
   const handleDeleteEntry = async (id: string) => {
-    if (!window.confirm(t.budget.confirmDeleteEntry)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.budget.confirmDeleteEntry,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("budget_entries")
@@ -314,11 +323,7 @@ export default function BudgetPage() {
   }).format(selectedMonth);
 
   if (loadingFamilies) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={3} />;
   }
 
   if (!activeFamily) {
@@ -330,25 +335,21 @@ export default function BudgetPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#1C1917] sm:text-3xl">
-            {t.budget.title}
-          </h1>
-          <p className="mt-1 text-sm text-[#57534E]">{t.budget.subtitle}</p>
-        </div>
-
-        <button
-          type="button"
-          id="new-budget-entry-btn"
-          onClick={() => openCreateModal("expense")}
-          className="btn-primary self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.budget.newEntry}</span>
-        </button>
-      </div>
+      <PageHeader
+        title={t.budget.title}
+        subtitle={t.budget.subtitle}
+        actions={
+          <button
+            type="button"
+            id="new-budget-entry-btn"
+            onClick={() => openCreateModal("expense")}
+            className="btn-primary"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.budget.newEntry}</span>
+          </button>
+        }
+      />
 
       {/* Month Selector & Filters */}
       <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">

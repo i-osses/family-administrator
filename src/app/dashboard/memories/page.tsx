@@ -25,8 +25,12 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
 import { Modal } from "@/components/ui/Modal";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SkeletonCards } from "@/components/ui/Skeleton";
 import { Avatar } from "@/components/ui/Avatar";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useConfirm } from "@/components/ui/ConfirmProvider";
 import {
   buildYouTubeNoCookieEmbedUrl,
   extractYouTubeVideoId,
@@ -55,6 +59,7 @@ function todayDateInput() {
 export default function FamilyPulseFeedPage() {
   const { t, tv, formatDate } = useLanguage();
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { profile, activeFamily, members, loadingFamilies } = useFamily();
 
   const [posts, setPosts] = useState<FamilyFeedPost[]>([]);
@@ -367,7 +372,12 @@ export default function FamilyPulseFeedPage() {
   };
 
   const handleDeletePost = async (postId: string) => {
-    if (!window.confirm(t.feed.confirmDeletePost)) return;
+    const ok = await confirm({
+      title: t.common.delete,
+      message: t.feed.confirmDeletePost,
+      destructive: true,
+    });
+    if (!ok) return;
     const supabase = createClient();
     const { error } = await supabase
       .from("family_feed_posts")
@@ -473,11 +483,7 @@ export default function FamilyPulseFeedPage() {
   };
 
   if (loadingFamilies) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-      </div>
-    );
+    return <SkeletonCards count={2} />;
   }
 
   if (!activeFamily) {
@@ -495,41 +501,39 @@ export default function FamilyPulseFeedPage() {
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E9F2EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#234738]">
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow={
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF3EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#1B4132]">
             <Sparkles className="h-3 w-3" />
             <span>{t.common.sharedBadge}</span>
-          </div>
-          <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-[#1C1917] sm:text-3xl">
-            {t.feed.title}
-          </h1>
-          <p className="mt-1 text-sm text-[#57534E]">{t.feed.subtitle}</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            id="share-youtube-btn"
-            onClick={() => openCreateModal("youtube")}
-            className="btn-secondary"
-          >
-            <PlayCircle className="h-4 w-4 text-[#C86D51]" />
-            <span>{t.feed.shareVideoButton}</span>
-          </button>
-          <button
-            type="button"
-            id="new-feed-post-btn"
-            onClick={() => openCreateModal("memory")}
-            className="btn-primary"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{t.feed.newPostButton}</span>
-          </button>
-        </div>
-      </div>
+          </span>
+        }
+        title={t.feed.title}
+        subtitle={t.feed.subtitle}
+        actions={
+          <>
+            <button
+              type="button"
+              id="share-youtube-btn"
+              onClick={() => openCreateModal("youtube")}
+              className="btn-secondary"
+            >
+              <PlayCircle className="h-4 w-4 text-[#C45D3E]" />
+              <span>{t.feed.shareVideoButton}</span>
+            </button>
+            <button
+              type="button"
+              id="new-feed-post-btn"
+              onClick={() => openCreateModal("memory")}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{t.feed.newPostButton}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Shared Family Goals */}
       <FamilyGoalsSection
@@ -541,7 +545,7 @@ export default function FamilyPulseFeedPage() {
       {/* Search & Filter Controls */}
       <div className="surface-card space-y-3 rounded-2xl p-4">
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78716C]" />
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78726A]" />
           <input
             id="feed-search-input"
             type="search"
@@ -552,16 +556,16 @@ export default function FamilyPulseFeedPage() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {postTypeFilterOptions.map((option) => (
             <button
               key={option}
               type="button"
               onClick={() => setTypeFilter(option)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+              className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                 typeFilter === option
-                  ? "bg-[#1C1917] text-white"
-                  : "bg-[#F4F0EA] text-[#57534E] hover:bg-[#EAE4DB]"
+                  ? "bg-[#1A1816] text-white"
+                  : "bg-[#F1EEE8] text-[#524D47] hover:bg-[#E8E3DA]"
               }`}
             >
               {option === "all" ? t.feed.filterAll : t.feed.postTypes[option]}
@@ -570,14 +574,14 @@ export default function FamilyPulseFeedPage() {
         </div>
 
         {allTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EFEAE2] pt-2.5">
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-black/[0.06] pt-2.5 pb-0.5">
             <button
               type="button"
               onClick={() => setSelectedTag("all")}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
                 selectedTag === "all"
-                  ? "bg-[#2D5A47] text-white"
-                  : "bg-[#F4F0EA] text-[#57534E] hover:bg-[#EAE4DB]"
+                  ? "bg-[#245340] text-white"
+                  : "bg-[#F1EEE8] text-[#524D47] hover:bg-[#E8E3DA]"
               }`}
             >
               {t.memories.allTags}
@@ -589,10 +593,10 @@ export default function FamilyPulseFeedPage() {
                 onClick={() =>
                   setSelectedTag(selectedTag === tag ? "all" : tag)
                 }
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
                   selectedTag === tag
-                    ? "border-[#2D5A47] bg-[#E9F2EE] font-semibold text-[#234738]"
-                    : "border-[#E7E1D8] bg-white text-[#57534E] hover:bg-[#FAF8F5]"
+                    ? "border-[#245340] bg-[#EAF3EE] font-semibold text-[#1B4132]"
+                    : "border-black/[0.08] bg-white text-[#524D47] hover:bg-[#FAF8F4]"
                 }`}
               >
                 <Tag className="h-2.5 w-2.5" />
@@ -605,43 +609,40 @@ export default function FamilyPulseFeedPage() {
 
       {/* Chronological Social Feed */}
       {loading ? (
-        <div className="surface-card flex h-64 items-center justify-center rounded-2xl">
-          <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
-        </div>
+        <SkeletonCards count={2} />
       ) : posts.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center rounded-3xl p-10 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E9F2EE] text-[#2D5A47]">
-            <Sparkles className="h-6 w-6" />
-          </div>
-          <h2 className="mt-4 font-display text-lg font-bold text-[#1C1917]">
-            {t.feed.emptyTitle}
-          </h2>
-          <p className="mt-1.5 max-w-md text-sm text-[#57534E]">
-            {t.feed.emptySubtitle}
-          </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => openCreateModal("memory")}
-              className="btn-primary"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{t.feed.newPostButton}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openCreateModal("youtube")}
-              className="btn-secondary"
-            >
-              <PlayCircle className="h-4 w-4 text-[#C86D51]" />
-              <span>{t.feed.shareVideoButton}</span>
-            </button>
-          </div>
-        </div>
+        <EmptyState
+          icon={<Sparkles className="h-6 w-6" />}
+          title={t.feed.emptyTitle}
+          description={t.feed.emptySubtitle}
+          action={
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => openCreateModal("memory")}
+                className="btn-primary"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{t.feed.newPostButton}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateModal("youtube")}
+                className="btn-secondary"
+              >
+                <PlayCircle className="h-4 w-4 text-[#C45D3E]" />
+                <span>{t.feed.shareVideoButton}</span>
+              </button>
+            </div>
+          }
+        />
       ) : filteredPosts.length === 0 ? (
-        <div className="surface-card rounded-2xl p-10 text-center">
-          <p className="text-sm text-[#6B655E]">{t.common.noResults}</p>
-        </div>
+        <EmptyState
+          compact
+          tone="neutral"
+          icon={<Search className="h-5 w-5" />}
+          title={t.common.noResults}
+        />
       ) : (
         <div className="mx-auto max-w-2xl space-y-5">
           {filteredPosts.map((post) => {

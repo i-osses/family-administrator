@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { LanguageProvider } from "@/lib/i18n/LanguageProvider";
 import { ToastProvider } from "@/components/ui/ToastProvider";
+import { ConfirmProvider } from "@/components/ui/ConfirmProvider";
 import "./globals.css";
 
 const inter = Inter({
@@ -44,9 +45,11 @@ export default function RootLayout({
       lang="en"
       className={`${inter.variable} ${plusJakarta.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col overflow-x-clip bg-[#FAF8F5] text-[#1C1917] selection:bg-[#2D5A47]/15 selection:text-[#1C1917]">
+      <body className="min-h-full flex flex-col overflow-x-clip bg-[#F7F5F0] text-[#1A1816] selection:bg-[#245340]/15 selection:text-[#1A1816]">
         <LanguageProvider>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            <ConfirmProvider>{children}</ConfirmProvider>
+          </ToastProvider>
         </LanguageProvider>
       </body>
     </html>

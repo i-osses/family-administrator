@@ -9,11 +9,11 @@ export function BrandMark({
 }) {
   return (
     <div className="inline-flex items-center gap-2.5">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2D5A47] text-white shadow-xs">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#245340] text-white shadow-xs">
         <Home className="h-4.5 w-4.5 stroke-[2.2]" />
       </span>
       {showLabel && (
-        <span className="font-display text-base font-bold tracking-tight text-[#1C1917]">
+        <span className="font-display text-base font-bold tracking-tight text-[#1A1816]">
           {label}
         </span>
       )}

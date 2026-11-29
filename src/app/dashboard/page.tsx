@@ -11,7 +11,6 @@ import {
   TrendingUp,
   TrendingDown,
   Scale,
-  Loader2,
   Lock,
   PlayCircle,
   Trophy,
@@ -22,10 +21,9 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
 import { Avatar } from "@/components/ui/Avatar";
-import {
-  DEFAULT_BANNER_URL,
-  resolveCategoryColor,
-} from "@/lib/constants";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SkeletonBlock, SkeletonList } from "@/components/ui/Skeleton";
+import { DEFAULT_BANNER_URL, resolveCategoryColor } from "@/lib/constants";
 import type {
   BudgetEntry,
   CalendarEvent,
@@ -124,8 +122,16 @@ export default function DashboardOverviewPage() {
 
   if (loadingFamilies) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#2D5A47]" />
+      <div className="space-y-6">
+        <SkeletonBlock className="h-52 w-full rounded-3xl" />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="surface-card rounded-2xl p-6">
+            <SkeletonList rows={3} />
+          </div>
+          <div className="surface-card rounded-2xl p-6">
+            <SkeletonList rows={3} />
+          </div>
+        </div>
       </div>
     );
   }
@@ -154,26 +160,26 @@ export default function DashboardOverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* Spotlight Hero Banner */}
+      {/* Editorial Spotlight Hero */}
       <section className="surface-card overflow-hidden rounded-3xl">
-        <div className="relative h-48 w-full bg-[#EAE4DB] sm:h-56">
+        <div className="relative h-44 w-full bg-[#EAE4DB] sm:h-52">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={activeFamily.spotlight_banner_url || DEFAULT_BANNER_URL}
             alt={activeFamily.name}
             className="h-full w-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#1C1917]/80 via-[#1C1917]/25 to-transparent" />
-          <div className="absolute inset-x-5 bottom-5 flex flex-col justify-between gap-4 sm:inset-x-7 sm:bottom-6 sm:flex-row sm:items-end">
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1A1816]/82 via-[#1A1816]/25 to-transparent" />
+          <div className="absolute inset-x-5 bottom-4 flex flex-col justify-between gap-3 sm:inset-x-7 sm:bottom-5 sm:flex-row sm:items-end">
             <div className="text-white">
               <p className="text-xs font-medium text-white/85">
                 {t.overview.welcomeBack}, {firstName}
               </p>
-              <h1 className="mt-1 font-display text-2xl font-bold tracking-tight sm:text-3xl">
+              <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight sm:text-3xl">
                 {activeFamily.name}
               </h1>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <div className="flex -space-x-2">
                 {members.slice(0, 5).map((member) => (
                   <Avatar
@@ -184,7 +190,7 @@ export default function DashboardOverviewPage() {
                   />
                 ))}
               </div>
-              <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+              <span className="rounded-full bg-white/18 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
                 {members.length}{" "}
                 {members.length === 1
                   ? t.overview.memberSingular
@@ -194,62 +200,54 @@ export default function DashboardOverviewPage() {
           </div>
         </div>
 
-        {/* Optional Quick Actions Bar (Admin controlled) */}
+        {/* Sleek Pill Quick Actions (Admin controlled) */}
         {moduleSettings.show_quick_actions && (
-          <div className="grid grid-cols-2 divide-x divide-y divide-[#EFEAE2] bg-white sm:grid-cols-4 sm:divide-y-0">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto bg-white px-4 py-3 sm:px-6">
             <Link
               href="/dashboard/calendar"
-              className="flex items-center gap-2.5 px-4 py-3.5 text-sm font-medium text-[#1C1917] transition hover:bg-[#FAF8F5]"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-black/[0.08] bg-[#FAF8F4] px-3.5 py-2 text-xs font-semibold text-[#1A1816] transition hover:border-black/[0.16] hover:bg-[#F1EEE8]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EBF2F8] text-[#3B6998]">
-                <Plus className="h-4 w-4" />
-              </span>
-              <span className="truncate">{t.overview.addEvent}</span>
+              <Plus className="h-3.5 w-3.5 text-[#3B6998]" />
+              <span>{t.overview.addEvent}</span>
             </Link>
             <Link
               href="/dashboard/memories"
-              className="flex items-center gap-2.5 px-4 py-3.5 text-sm font-medium text-[#1C1917] transition hover:bg-[#FAF8F5]"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-black/[0.08] bg-[#FAF8F4] px-3.5 py-2 text-xs font-semibold text-[#1A1816] transition hover:border-black/[0.16] hover:bg-[#F1EEE8]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E9F2EE] text-[#2D5A47]">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <span className="truncate">{t.overview.logMemory}</span>
+              <Sparkles className="h-3.5 w-3.5 text-[#245340]" />
+              <span>{t.overview.logMemory}</span>
             </Link>
             <Link
               href="/dashboard/my-space"
-              className="flex items-center gap-2.5 px-4 py-3.5 text-sm font-medium text-[#1C1917] transition hover:bg-[#FAF8F5]"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#EED6CD] bg-[#FDF6F3] px-3.5 py-2 text-xs font-semibold text-[#923D23] transition hover:bg-[#FBF0EC]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FBF0EC] text-[#C86D51]">
-                <Lock className="h-4 w-4" />
-              </span>
-              <span className="truncate">{t.overview.openMySpace}</span>
+              <Lock className="h-3.5 w-3.5 text-[#C45D3E]" />
+              <span>{t.overview.openMySpace}</span>
             </Link>
             <Link
               href="/dashboard/family"
-              className="flex items-center gap-2.5 px-4 py-3.5 text-sm font-medium text-[#1C1917] transition hover:bg-[#FAF8F5]"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-black/[0.08] bg-[#FAF8F4] px-3.5 py-2 text-xs font-semibold text-[#1A1816] transition hover:border-black/[0.16] hover:bg-[#F1EEE8]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FAF4E6] text-[#9E7022]">
-                <Users className="h-4 w-4" />
-              </span>
-              <span className="truncate">{t.overview.manageFamily}</span>
+              <Users className="h-3.5 w-3.5 text-[#9E7022]" />
+              <span>{t.overview.manageFamily}</span>
             </Link>
           </div>
         )}
       </section>
 
-      {/* Admin-Enabled Shared Family Budget Snapshot (Hidden by default!) */}
+      {/* Admin-Enabled Shared Family Budget Snapshot (Hidden by default) */}
       {moduleSettings.show_family_budget && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Wallet className="h-4.5 w-4.5 text-[#2D5A47]" />
-              <h2 className="font-display text-base font-bold text-[#1C1917]">
+              <Wallet className="h-4.5 w-4.5 text-[#245340]" />
+              <h2 className="font-display text-base font-bold text-[#1A1816]">
                 {t.overview.monthlyBudget}
               </h2>
             </div>
             <Link
               href="/dashboard/budget"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D5A47] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#245340] hover:underline"
             >
               <span>{t.common.viewAll}</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -257,31 +255,31 @@ export default function DashboardOverviewPage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#6B655E]">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#78726A]">
                 <span>{t.overview.totalIncome}</span>
-                <TrendingUp className="h-4 w-4 text-[#2D5A47]" />
+                <TrendingUp className="h-4 w-4 text-[#245340]" />
               </div>
-              <p className="mt-2 font-display text-2xl font-bold tabular-nums text-[#2D5A47]">
+              <p className="mt-2 font-display text-2xl font-bold tabular-nums text-[#245340]">
                 {loadingData ? "—" : formatCurrency(totalIncome)}
               </p>
             </div>
             <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#6B655E]">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#78726A]">
                 <span>{t.overview.totalExpenses}</span>
-                <TrendingDown className="h-4 w-4 text-[#C86D51]" />
+                <TrendingDown className="h-4 w-4 text-[#C45D3E]" />
               </div>
-              <p className="mt-2 font-display text-2xl font-bold tabular-nums text-[#C86D51]">
+              <p className="mt-2 font-display text-2xl font-bold tabular-nums text-[#C45D3E]">
                 {loadingData ? "—" : formatCurrency(totalExpenses)}
               </p>
             </div>
             <div className="surface-card rounded-2xl p-5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#6B655E]">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#78726A]">
                 <span>{t.overview.netBalance}</span>
-                <Scale className="h-4 w-4 text-[#57534E]" />
+                <Scale className="h-4 w-4 text-[#524D47]" />
               </div>
               <p
                 className={`mt-2 font-display text-2xl font-bold tabular-nums ${
-                  netBalance >= 0 ? "text-[#1C1917]" : "text-[#C86D51]"
+                  netBalance >= 0 ? "text-[#1A1816]" : "text-[#C45D3E]"
                 }`}
               >
                 {loadingData ? "—" : formatCurrency(netBalance)}
@@ -305,14 +303,16 @@ export default function DashboardOverviewPage() {
             <section className="surface-card flex flex-col rounded-2xl p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <CalendarDays className="h-4.5 w-4.5 text-[#2D5A47]" />
-                  <h2 className="font-display text-base font-bold text-[#1C1917]">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EAF3EE] text-[#245340]">
+                    <CalendarDays className="h-4 w-4" />
+                  </span>
+                  <h2 className="font-display text-base font-bold text-[#1A1816]">
                     {t.overview.upcomingEvents}
                   </h2>
                 </div>
                 <Link
                   href="/dashboard/calendar"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D5A47] hover:underline"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#245340] transition hover:bg-[#EAF3EE]"
                 >
                   <span>{t.common.viewAll}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -321,23 +321,24 @@ export default function DashboardOverviewPage() {
 
               <div className="mt-4 flex-1">
                 {loadingData ? (
-                  <div className="flex h-36 items-center justify-center">
-                    <Loader2 className="h-5 w-5 animate-spin text-[#78716C]" />
-                  </div>
+                  <SkeletonList rows={3} />
                 ) : upcomingEvents.length === 0 ? (
-                  <div className="flex h-36 flex-col items-center justify-center rounded-xl border border-dashed border-[#DFD8CE] bg-[#FAF8F5] p-4 text-center">
-                    <p className="text-sm text-[#6B655E]">
-                      {t.overview.noUpcomingEvents}
-                    </p>
-                    <Link
-                      href="/dashboard/calendar"
-                      className="mt-3 text-xs font-semibold text-[#2D5A47] hover:underline"
-                    >
-                      + {t.overview.addEvent}
-                    </Link>
-                  </div>
+                  <EmptyState
+                    compact
+                    icon={<CalendarDays className="h-5 w-5" />}
+                    title={t.overview.noUpcomingEvents}
+                    action={
+                      <Link
+                        href="/dashboard/calendar"
+                        className="btn-secondary py-1.5 text-xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.overview.addEvent}</span>
+                      </Link>
+                    }
+                  />
                 ) : (
-                  <ul className="divide-y divide-[#EFEAE2]">
+                  <ul className="divide-y divide-black/[0.06]">
                     {upcomingEvents.map((event) => {
                       const dotColor = resolveCategoryColor(
                         event.category,
@@ -350,18 +351,18 @@ export default function DashboardOverviewPage() {
                       return (
                         <li
                           key={event.id}
-                          className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                          className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                         >
-                          <div className="flex min-w-0 items-start gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
                             <span
-                              className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: dotColor }}
                             />
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-[#1C1917]">
+                              <p className="truncate text-sm font-semibold text-[#1A1816]">
                                 {event.title}
                               </p>
-                              <p className="mt-0.5 text-xs text-[#6B655E]">
+                              <p className="mt-0.5 text-xs text-[#78726A]">
                                 {formatDate(event.start_time, {
                                   weekday: "short",
                                   month: "short",
@@ -371,7 +372,7 @@ export default function DashboardOverviewPage() {
                               </p>
                             </div>
                           </div>
-                          <span className="shrink-0 rounded-full border border-[#E7E1D8] bg-[#FAF8F5] px-2 py-0.5 text-[11px] font-medium text-[#1C1917]">
+                          <span className="shrink-0 rounded-full bg-[#F1EEE8] px-2.5 py-0.5 text-[11px] font-semibold text-[#524D47]">
                             {categoryLabel}
                           </span>
                         </li>
@@ -383,19 +384,21 @@ export default function DashboardOverviewPage() {
             </section>
           )}
 
-          {/* Family Pulse Private Social Feed Widget */}
+          {/* Family Pulse Feed Widget */}
           {moduleSettings.show_family_feed && (
             <section className="surface-card flex flex-col rounded-2xl p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4.5 w-4.5 text-[#C86D51]" />
-                  <h2 className="font-display text-base font-bold text-[#1C1917]">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FBF0EC] text-[#C45D3E]">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <h2 className="font-display text-base font-bold text-[#1A1816]">
                     {t.overview.familyPulseHeading}
                   </h2>
                 </div>
                 <Link
                   href="/dashboard/memories"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#2D5A47] hover:underline"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#245340] transition hover:bg-[#EAF3EE]"
                 >
                   <span>{t.common.viewAll}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -404,23 +407,25 @@ export default function DashboardOverviewPage() {
 
               <div className="mt-4 flex-1">
                 {loadingData ? (
-                  <div className="flex h-36 items-center justify-center">
-                    <Loader2 className="h-5 w-5 animate-spin text-[#78716C]" />
-                  </div>
+                  <SkeletonList rows={3} />
                 ) : recentPosts.length === 0 ? (
-                  <div className="flex h-36 flex-col items-center justify-center rounded-xl border border-dashed border-[#DFD8CE] bg-[#FAF8F5] p-4 text-center">
-                    <p className="text-sm text-[#6B655E]">
-                      {t.overview.noRecentMemories}
-                    </p>
-                    <Link
-                      href="/dashboard/memories"
-                      className="mt-3 text-xs font-semibold text-[#2D5A47] hover:underline"
-                    >
-                      + {t.overview.logMemory}
-                    </Link>
-                  </div>
+                  <EmptyState
+                    compact
+                    tone="warm"
+                    icon={<Sparkles className="h-5 w-5" />}
+                    title={t.overview.noRecentMemories}
+                    action={
+                      <Link
+                        href="/dashboard/memories"
+                        className="btn-secondary py-1.5 text-xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.overview.logMemory}</span>
+                      </Link>
+                    }
+                  />
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="space-y-2.5">
                     {recentPosts.map((post) => {
                       const authorName = post.author_id
                         ? memberMap.get(post.author_id)
@@ -428,30 +433,30 @@ export default function DashboardOverviewPage() {
                       return (
                         <li
                           key={post.id}
-                          className="rounded-xl border border-[#EFEAE2] bg-[#FAF8F5]/70 p-3.5"
+                          className="rounded-xl border border-black/[0.05] bg-[#FAF8F4] p-3.5 transition hover:border-black/[0.11]"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#6B655E]">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#78726A]">
                               {post.post_type === "youtube" && (
-                                <PlayCircle className="h-3.5 w-3.5 text-[#C86D51]" />
+                                <PlayCircle className="h-3.5 w-3.5 text-[#C45D3E]" />
                               )}
                               {post.post_type === "milestone" && (
-                                <Trophy className="h-3.5 w-3.5 text-[#B8862D]" />
+                                <Trophy className="h-3.5 w-3.5 text-[#B27E22]" />
                               )}
                               <span>
                                 {t.feed.postTypes[post.post_type]} ·{" "}
                                 {authorName}
                               </span>
                             </span>
-                            <span className="shrink-0 text-xs text-[#78716C]">
+                            <span className="shrink-0 text-[11px] text-[#8A837A]">
                               {formatDate(post.activity_date)}
                             </span>
                           </div>
-                          <h3 className="mt-1 truncate text-sm font-semibold text-[#1C1917]">
+                          <h3 className="mt-1 truncate text-sm font-semibold text-[#1A1816]">
                             {post.title}
                           </h3>
                           {post.body && (
-                            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#57534E]">
+                            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#524D47]">
                               {post.body}
                             </p>
                           )}
@@ -466,34 +471,34 @@ export default function DashboardOverviewPage() {
         </div>
       )}
 
-      {/* Private My Space Callout */}
-      <section className="surface-card flex flex-col justify-between gap-4 rounded-2xl border-[#EBDAD3] bg-gradient-to-r from-white via-white to-[#FBF5F2] p-5 sm:flex-row sm:items-center sm:p-6">
+      {/* Compact Private My Space Strip */}
+      <Link
+        href="/dashboard/my-space"
+        className="surface-interactive group flex flex-col justify-between gap-4 rounded-2xl border-[#EEDAD2] bg-gradient-to-r from-white via-white to-[#FDF6F3] p-5 sm:flex-row sm:items-center sm:px-6"
+      >
         <div className="flex items-start gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FBF0EC] text-[#C86D51]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBF0EC] text-[#C45D3E]">
             <Lock className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-base font-bold text-[#1C1917]">
+              <h2 className="font-display text-base font-bold text-[#1A1816]">
                 {t.overview.mySpaceCalloutTitle}
               </h2>
-              <span className="rounded-full bg-[#FBF0EC] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A4B33]">
+              <span className="rounded-full bg-[#FBF0EC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#923D23]">
                 {t.common.privateBadge}
               </span>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-[#57534E] sm:text-sm">
+            <p className="mt-1 text-xs leading-relaxed text-[#524D47] sm:text-sm">
               {t.overview.mySpaceCalloutDesc}
             </p>
           </div>
         </div>
-        <Link
-          href="/dashboard/my-space"
-          className="btn-primary shrink-0 self-start sm:self-center"
-        >
+        <span className="inline-flex shrink-0 items-center gap-1.5 self-start text-sm font-semibold text-[#245340] transition group-hover:translate-x-0.5 sm:self-center">
           <span>{t.overview.mySpaceCalloutButton}</span>
           <ArrowRight className="h-4 w-4" />
-        </Link>
-      </section>
+        </span>
+      </Link>
     </div>
   );
 }
