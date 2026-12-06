@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowRight,
   CalendarDays,
   CheckSquare,
   Clock,
+  Landmark,
   Lock,
   PlayCircle,
   Plus,
@@ -17,8 +19,10 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import { getKidsWalletDictionary } from "@/lib/i18n/kidsWalletDictionary";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { NoFamilyState } from "@/components/dashboard/NoFamilyState";
+import { AdminKidsWalletPanel } from "@/components/kids-wallet/AdminKidsWalletPanel";
 import { Avatar } from "@/components/ui/Avatar";
 import { SkeletonBlock, SkeletonList } from "@/components/ui/Skeleton";
 import {
@@ -31,6 +35,8 @@ import type {
   CalendarEvent,
   FamilyFeedPost,
   FamilyGoal,
+  KidWallet,
+  MiniLoan,
   PersonalBucketTransaction,
   PersonalIncomeEntry,
   PersonalRecurringExpense,
@@ -52,6 +58,7 @@ function isSameLocalDay(iso: string, ref: Date): boolean {
 
 export default function DashboardOverviewPage() {
   const { language, t, formatCurrency, formatDate, formatTime } = useLanguage();
+  const kw = useMemo(() => getKidsWalletDictionary(language), [language]);
   const { profile, activeFamily, members, moduleSettings, loadingFamilies } =
     useFamily();
 
@@ -62,6 +69,8 @@ export default function DashboardOverviewPage() {
   const [activeGoalCount, setActiveGoalCount] = useState<number>(0);
   const [safeToSpend, setSafeToSpend] = useState<number | null>(null);
   const [monthEntries, setMonthEntries] = useState<BudgetEntry[]>([]);
+  const [myKidWallet, setMyKidWallet] = useState<KidWallet | null>(null);
+  const [myActiveLoan, setMyActiveLoan] = useState<MiniLoan | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +84,8 @@ export default function DashboardOverviewPage() {
         setActiveGoal(null);
         setActiveGoalCount(0);
         setMonthEntries([]);
+        setMyKidWallet(null);
+        setMyActiveLoan(null);
         return;
       }
 
@@ -114,6 +125,7 @@ export default function DashboardOverviewPage() {
           txRes,
           recurringRes,
           budgetRes,
+          kidWalletRes,
         ] = await Promise.all([
           moduleSettings.show_calendar
             ? supabase
@@ -165,6 +177,14 @@ export default function DashboardOverviewPage() {
                 .gte("entry_date", startOfMonth)
                 .lte("entry_date", endOfMonth)
             : Promise.resolve({ data: [] }),
+          moduleSettings.kids_wallet_enabled && activeFamily.role === "member"
+            ? supabase
+                .from("kid_wallets")
+                .select("*")
+                .eq("household_id", activeFamily.id)
+                .eq("child_user_id", profile.id)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
         ]);
 
         if (cancelled) return;
@@ -184,6 +204,24 @@ export default function DashboardOverviewPage() {
             : 0
         );
         setMonthEntries((budgetRes.data as BudgetEntry[]) ?? []);
+
+        const kidW = (kidWalletRes.data as KidWallet | null) ?? null;
+        setMyKidWallet(kidW);
+        if (kidW && moduleSettings.kids_wallet_enabled) {
+          const { data: activeLoansData } = await supabase
+            .from("mini_loans")
+            .select("*")
+            .eq("wallet_id", kidW.id)
+            .eq("status", "active")
+            .order("next_due_date", { ascending: true })
+            .limit(1);
+          if (!cancelled) {
+            const list = (activeLoansData as MiniLoan[]) ?? [];
+            setMyActiveLoan(list[0] ?? null);
+          }
+        } else {
+          setMyActiveLoan(null);
+        }
 
         const incomes =
           (incomeRes.data as Pick<
@@ -208,7 +246,9 @@ export default function DashboardOverviewPage() {
           .filter((r) => r.is_active && r.last_paid_month !== monthKey)
           .reduce((sum, r) => sum + Number(r.amount || 0), 0);
 
-        setSafeToSpend(Math.round((ftsIn - ftsOut - upcomingReserves) * 100) / 100);
+        setSafeToSpend(
+          Math.round((ftsIn - ftsOut - upcomingReserves) * 100) / 100
+        );
       } finally {
         if (!cancelled) setLoadingData(false);
       }
@@ -224,6 +264,7 @@ export default function DashboardOverviewPage() {
     moduleSettings.show_calendar,
     moduleSettings.show_family_feed,
     moduleSettings.show_family_budget,
+    moduleSettings.kids_wallet_enabled,
   ]);
 
   const orderedMemberIds = useMemo(
@@ -376,6 +417,61 @@ export default function DashboardOverviewPage() {
           </Link>
         </div>
       )}
+
+      {/* Conditional Module 1: Bank of Mom & Dad Pending Requests (Admins) / Child Wallet Card (Kids) */}
+      {moduleSettings.kids_wallet_enabled &&
+        (activeFamily.role === "admin" ? (
+          <AdminKidsWalletPanel mode="hub-pending" />
+        ) : (
+          <Link
+            href="/dashboard/my-space?tab=wallet"
+            prefetch
+            className="surface-interactive block rounded-2xl border-[#C6DAD0] bg-gradient-to-r from-white to-[#F4FAF7] p-3 sm:p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF2ED] text-[#2C4C3B]">
+                  <Landmark className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate font-display text-xs font-bold text-[#1A1816] sm:text-sm">
+                    {kw.walletPossessive(
+                      (profile.full_name || profile.email).split(" ")[0] || ""
+                    )}
+                  </p>
+                  <p className="text-[10.5px] text-[#78726A]">
+                    {kw.spendableHeroLabel}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="font-display text-lg font-bold tabular-nums text-[#2C4C3B]">
+                  {formatCurrency(Number(myKidWallet?.spendable_balance ?? 0))}
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-[#2C4C3B]" />
+              </div>
+            </div>
+
+            {myActiveLoan && (
+              <div className="mt-2 flex items-center gap-1.5 rounded-xl bg-[#FBF0EC] px-2.5 py-1 text-[11px] font-semibold text-[#923D23]">
+                <AlertCircle className="h-3 w-3 shrink-0 text-[#C45D3E]" />
+                <span className="truncate">
+                  {kw.activeLoanDueBadge(
+                    formatCurrency(Number(myActiveLoan.installment_amount)),
+                    myActiveLoan.next_due_date
+                      ? formatDate(myActiveLoan.next_due_date, {
+                          weekday: "long",
+                        })
+                      : kw.todayPill,
+                    myActiveLoan.remaining_installments,
+                    myActiveLoan.total_installments
+                  )}
+                </span>
+              </div>
+            )}
+          </Link>
+        ))}
 
       {/* 2. Today's Agenda Card */}
       {moduleSettings.show_calendar && (

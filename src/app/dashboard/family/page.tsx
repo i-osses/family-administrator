@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
   Check,
   Copy,
+  Landmark,
   Loader2,
   Mail,
   Plus,
@@ -17,10 +18,9 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import {
-  useFamily,
-  type ModuleSettingsPatch,
-} from "@/components/dashboard/FamilyProvider";
+import { getKidsWalletDictionary } from "@/lib/i18n/kidsWalletDictionary";
+import { useFamily } from "@/components/dashboard/FamilyProvider";
+import { AdminKidsWalletPanel } from "@/components/kids-wallet/AdminKidsWalletPanel";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { SkeletonCards } from "@/components/ui/Skeleton";
@@ -36,8 +36,16 @@ const ALLOWED_IMAGE_TYPES = [
 ];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
+type BooleanModuleKey =
+  | "show_calendar"
+  | "show_family_feed"
+  | "show_family_budget"
+  | "show_quick_actions"
+  | "kids_wallet_enabled";
+
 export default function FamilyManagementPage() {
   const { language, t, formatDate } = useLanguage();
+  const kw = useMemo(() => getKidsWalletDictionary(language), [language]);
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const {
@@ -116,7 +124,7 @@ export default function FamilyManagementPage() {
   const isCurrentUserAdmin = activeFamily?.role === "admin";
 
   const handleToggleModule = async (
-    key: keyof ModuleSettingsPatch,
+    key: BooleanModuleKey,
     nextValue: boolean
   ) => {
     if (!isCurrentUserAdmin) return;
@@ -795,6 +803,69 @@ export default function FamilyManagementPage() {
               </button>
             </form>
           </section>
+
+          {/* Admin-Only Household Modules (Kids' Stewardship Wallet & Mini-Loans) */}
+          {isCurrentUserAdmin && (
+            <section
+              id="household-modules"
+              className="surface-card rounded-2xl p-3 sm:p-4"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Landmark className="h-4 w-4 shrink-0 text-[#2C4C3B]" />
+                  <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
+                    {kw.admin.householdModulesTitle}
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#1F3A2C]">
+                  <Shield className="h-3 w-3" />
+                  {t.family.modules.adminOnlyBadge}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#1A1816] sm:text-sm">
+                    {kw.admin.kidsWalletToggleTitle}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[#78726A]">
+                    {kw.admin.kidsWalletToggleDesc}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id="toggle-kids-wallet-module"
+                  role="switch"
+                  aria-checked={moduleSettings.kids_wallet_enabled}
+                  aria-label={kw.admin.kidsWalletToggleTitle}
+                  disabled={savingModuleKey === "kids_wallet_enabled"}
+                  onClick={() =>
+                    void handleToggleModule(
+                      "kids_wallet_enabled",
+                      !moduleSettings.kids_wallet_enabled
+                    )
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition cursor-pointer disabled:opacity-60 ${
+                    moduleSettings.kids_wallet_enabled
+                      ? "bg-[#2C4C3B]"
+                      : "bg-[#D5CDC1]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition ${
+                      moduleSettings.kids_wallet_enabled
+                        ? "translate-x-5.5"
+                        : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {moduleSettings.kids_wallet_enabled && (
+                <AdminKidsWalletPanel mode="full" />
+              )}
+            </section>
+          )}
 
           {/* Admin-Only Module Visibility Controls */}
           {isCurrentUserAdmin && (

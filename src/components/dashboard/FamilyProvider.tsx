@@ -27,6 +27,8 @@ export type ModuleSettingsPatch = Partial<
     | "show_family_feed"
     | "show_family_budget"
     | "show_quick_actions"
+    | "kids_wallet_enabled"
+    | "kids_loan_interest_rate"
   >
 >;
 
@@ -37,8 +39,29 @@ function buildDefaultModuleSettings(familyId: string): FamilyModuleSettings {
     show_family_feed: true,
     show_family_budget: false,
     show_quick_actions: true,
+    kids_wallet_enabled: false,
+    kids_loan_interest_rate: 10,
     updated_by: null,
     updated_at: new Date().toISOString(),
+  };
+}
+
+function normalizeModuleSettings(
+  familyId: string,
+  row: Partial<FamilyModuleSettings> | null | undefined
+): FamilyModuleSettings {
+  const defaults = buildDefaultModuleSettings(familyId);
+  if (!row) return defaults;
+  return {
+    ...defaults,
+    ...row,
+    family_id: row.family_id || familyId,
+    kids_wallet_enabled: Boolean(row.kids_wallet_enabled),
+    kids_loan_interest_rate:
+      typeof row.kids_loan_interest_rate === "number" ||
+      typeof row.kids_loan_interest_rate === "string"
+        ? Number(row.kids_loan_interest_rate)
+        : 10,
   };
 }
 
@@ -219,7 +242,12 @@ export function FamilyProvider({
       }
 
       if (modulesRes.data) {
-        setModuleSettings(modulesRes.data as FamilyModuleSettings);
+        setModuleSettings(
+          normalizeModuleSettings(
+            activeFamilyId,
+            modulesRes.data as Partial<FamilyModuleSettings>
+          )
+        );
       } else {
         setModuleSettings(buildDefaultModuleSettings(activeFamilyId));
       }
@@ -263,6 +291,8 @@ export function FamilyProvider({
             show_family_feed: nextSettings.show_family_feed,
             show_family_budget: nextSettings.show_family_budget,
             show_quick_actions: nextSettings.show_quick_actions,
+            kids_wallet_enabled: nextSettings.kids_wallet_enabled,
+            kids_loan_interest_rate: nextSettings.kids_loan_interest_rate,
             updated_by: profile.id,
             updated_at: nextSettings.updated_at,
           },
@@ -276,7 +306,12 @@ export function FamilyProvider({
       }
 
       if (data) {
-        setModuleSettings(data as FamilyModuleSettings);
+        setModuleSettings(
+          normalizeModuleSettings(
+            activeFamilyId,
+            data as Partial<FamilyModuleSettings>
+          )
+        );
       } else {
         setModuleSettings(nextSettings);
       }

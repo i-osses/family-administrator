@@ -75,6 +75,8 @@ export interface FamilyModuleSettings {
   show_family_feed: boolean;
   show_family_budget: boolean;
   show_quick_actions: boolean;
+  kids_wallet_enabled: boolean;
+  kids_loan_interest_rate: number;
   updated_by: string | null;
   updated_at: string;
 }
@@ -339,5 +341,73 @@ export interface PersonalHabit {
   best_streak: number;
   completed_dates: string[];
   is_completed: boolean;
+  created_at: string;
+}
+
+export type WalletTransactionType =
+  | "income"
+  | "spend"
+  | "loan_disbursement"
+  | "loan_payment";
+
+export type WalletBucket =
+  | "spendable"
+  | "tithing"
+  | "charity"
+  | "savings"
+  | "auto_split";
+
+export type WalletSpendBucket = "spendable" | "tithing" | "charity";
+
+export type WalletIncomeSource = "allowance" | "chores" | "gift" | "other";
+
+export type WalletSourceOrBucket = WalletSpendBucket | WalletIncomeSource;
+
+export type MiniLoanStatus = "pending" | "active" | "paid" | "declined";
+
+export type LoanInstallmentOption = 2 | 4 | 6 | 8;
+
+export interface KidWallet {
+  id: string;
+  household_id: string;
+  child_user_id: string;
+  tithing_balance: number;
+  charity_balance: number;
+  savings_balance: number;
+  spendable_balance: number;
+  tithing_pct: number;
+  charity_pct: number;
+  savings_pct: number;
+  spendable_pct: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletTransaction {
+  id: string;
+  wallet_id: string;
+  household_id: string;
+  type: WalletTransactionType;
+  bucket: WalletBucket;
+  amount: number;
+  source_or_bucket: WalletSourceOrBucket;
+  item_description: string;
+  transaction_date: string;
+  created_at: string;
+}
+
+export interface MiniLoan {
+  id: string;
+  wallet_id: string;
+  household_id: string;
+  item_name: string;
+  principal_amount: number;
+  interest_rate: number;
+  total_installments: LoanInstallmentOption;
+  installment_amount: number;
+  total_repayment: number;
+  remaining_installments: number;
+  status: MiniLoanStatus;
+  next_due_date: string | null;
   created_at: string;
 }
