@@ -642,20 +642,20 @@ export default function FamilyManagementPage() {
                 type="button"
                 id="add-family-birthday-btn"
                 onClick={openAddBirthdayModal}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#B27E22]/25 bg-[#FAF4E6] px-2.5 py-1 text-[11px] font-semibold text-[#855F1C] transition hover:bg-[#F3E7CC] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#E7E4DD] px-3 py-1 text-xs font-semibold text-[#1A1816] hover:bg-[#DDD9D0] cursor-pointer"
               >
                 <Plus className="h-3 w-3" />
                 <span>
-                  {language === "es" ? "Cumpleaños" : "Add Birthday"}
+                  {language === "es" ? "Cumpleaños" : "Birthday"}
                 </span>
               </button>
             </div>
 
             {unifiedBirthdays.length === 0 ? (
-              <p className="rounded-xl bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#78726A]">
+              <p className="rounded-xl bg-[#FAF8F5] px-3 py-2 text-xs text-[#78726A]">
                 {language === "es"
-                  ? "Agrega fechas de cumpleaños para ver cuentas regresivas aquí, en el Calendario y en el Inicio."
-                  : "Add family birthdays to see countdowns here, on the Calendar, and on the Hub."}
+                  ? "Toca + Cumpleaños para ver cuentas regresivas aquí, en Agenda e Inicio."
+                  : "Tap + Birthday to see countdowns here, on Calendar, and on Hub."}
               </p>
             ) : (
               <div className="no-scrollbar flex items-stretch gap-2 overflow-x-auto pb-0.5">
@@ -1077,9 +1077,9 @@ export default function FamilyManagementPage() {
             </section>
           </div>
 
-          {/* Compact Spotlight Banner & Family Rename */}
+          {/* Compact Spotlight Banner (desktop) & Single-Row Family Rename */}
           <section className="surface-card overflow-hidden rounded-2xl">
-            <div className="relative h-28 w-full bg-[#EAE4DB] sm:h-36">
+            <div className="relative hidden h-32 w-full bg-[#EAE4DB] sm:block">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={activeFamily.spotlight_banner_url || DEFAULT_BANNER_URL}
@@ -1087,8 +1087,8 @@ export default function FamilyManagementPage() {
                 className="h-full w-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#1A1816]/70 via-[#1A1816]/15 to-transparent" />
-              <div className="absolute right-3 bottom-2.5 left-3 flex items-end justify-between gap-2 text-white sm:right-4 sm:left-4">
-                <p className="truncate font-display text-sm font-bold sm:text-base">
+              <div className="absolute right-4 bottom-2.5 left-4 flex items-end justify-between gap-2 text-white">
+                <p className="truncate font-display text-base font-bold">
                   {t.family.spotlightSectionTitle}
                 </p>
                 <span className="text-[11px] text-white/85">
@@ -1099,7 +1099,7 @@ export default function FamilyManagementPage() {
 
             <form
               onSubmit={handleRenameFamily}
-              className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:p-4"
+              className="flex items-center gap-2 p-3 sm:p-4"
             >
               <input
                 id="edit-family-name"
@@ -1113,7 +1113,7 @@ export default function FamilyManagementPage() {
                     value: e.target.value,
                   })
                 }
-                className="input-base flex-1 py-2"
+                className="input-base min-w-0 flex-1 py-2"
               />
               <button
                 type="submit"
@@ -1122,9 +1122,9 @@ export default function FamilyManagementPage() {
                   !familyNameInput.trim() ||
                   familyNameInput.trim() === activeFamily.name
                 }
-                className="btn-primary py-2 text-xs sm:shrink-0 sm:text-sm"
+                className="btn-primary shrink-0 px-3 py-2 text-xs sm:text-sm"
               >
-                {savingName ? t.common.saving : t.family.saveNameButton}
+                {savingName ? t.common.saving : t.common.save}
               </button>
             </form>
           </section>
@@ -1325,7 +1325,7 @@ export default function FamilyManagementPage() {
         </form>
       </section>
 
-      {/* Full-Screen Add / Edit Birthday Modal (Non-Login Children & Relatives) */}
+      {/* Zero-Scroll 3-Field Add / Edit Birthday Modal */}
       <Modal
         open={birthdayModalOpen}
         onClose={() => setBirthdayModalOpen(false)}
@@ -1339,7 +1339,7 @@ export default function FamilyManagementPage() {
               : "Add Birthday"
         }
       >
-        <form onSubmit={handleSaveCustomBirthday} className="space-y-3">
+        <form onSubmit={handleSaveCustomBirthday} className="space-y-3.5">
           <div>
             <label
               htmlFor="bday-name-input"
@@ -1355,8 +1355,8 @@ export default function FamilyManagementPage() {
               onChange={(e) => setBdayName(e.target.value)}
               placeholder={
                 language === "es"
-                  ? "ej., Sofía, Abuela María"
-                  : "e.g., Emy, Grandma Mary"
+                  ? "ej., Emilia, Abuela María"
+                  : "e.g., Emilia, Grandma Mary"
               }
               className="input-base py-2.5"
             />
@@ -1367,7 +1367,7 @@ export default function FamilyManagementPage() {
               htmlFor="bday-date-input"
               className="mb-1 block text-xs font-semibold text-[#524D47]"
             >
-              {language === "es" ? "Fecha de nacimiento" : "Birthday"}
+              {language === "es" ? "Fecha de nacimiento" : "Birth Date"}
             </label>
             <input
               id="bday-date-input"
@@ -1385,8 +1385,8 @@ export default function FamilyManagementPage() {
               className="mb-1 block text-xs font-semibold text-[#524D47]"
             >
               {language === "es"
-                ? `Parentesco (${t.common.optional})`
-                : `Relationship (${t.common.optional})`}
+                ? `Notas / Parentesco (${t.common.optional})`
+                : `Notes / Role (${t.common.optional})`}
             </label>
             <input
               id="bday-rel-input"
@@ -1402,51 +1402,42 @@ export default function FamilyManagementPage() {
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2">
-            {editingCustomBirthday ? (
+          <div className="space-y-2 pt-1">
+            <button
+              type="submit"
+              disabled={savingBday || !bdayName.trim() || !bdayDate}
+              className="btn-primary w-full rounded-xl py-3 text-[15px]"
+            >
+              {savingBday ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{t.common.saving}</span>
+                </>
+              ) : (
+                <span>
+                  {language === "es" ? "Guardar cumpleaños" : "Save Birthday"}
+                </span>
+              )}
+            </button>
+
+            {editingCustomBirthday && (
               <button
                 type="button"
                 disabled={savingBday}
                 onClick={() =>
                   void handleDeleteCustomBirthday(editingCustomBirthday)
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C45D3E]/30 bg-[#FDF5F3] px-3 py-2.5 text-xs font-semibold text-[#C45D3E] transition hover:bg-[#FBE7E2] cursor-pointer"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#C45D3E]/30 bg-[#FDF5F3] py-2.5 text-xs font-semibold text-[#C45D3E] cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>{t.common.delete}</span>
               </button>
-            ) : (
-              <span />
             )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBirthdayModalOpen(false)}
-                className="btn-secondary py-2.5"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={savingBday || !bdayName.trim() || !bdayDate}
-                className="btn-primary py-2.5"
-              >
-                {savingBday ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>{t.common.saving}</span>
-                  </>
-                ) : (
-                  <span>{t.common.save}</span>
-                )}
-              </button>
-            </div>
           </div>
         </form>
       </Modal>
 
-      {/* Full-Screen Registered Member Birthday Modal */}
+      {/* Zero-Scroll Registered Member Birthday Modal */}
       <Modal
         open={Boolean(editingMemberBday)}
         onClose={() => setEditingMemberBday(null)}
@@ -1455,14 +1446,14 @@ export default function FamilyManagementPage() {
         }
       >
         {editingMemberBday && (
-          <form onSubmit={handleSaveMemberBirthday} className="space-y-3">
+          <form onSubmit={handleSaveMemberBirthday} className="space-y-3.5">
             <div className="rounded-xl border border-black/[0.06] bg-white px-3 py-2.5">
-              <p className="text-xs font-bold text-[#1A1816]">
+              <p className="text-sm font-bold text-[#1A1816]">
                 {editingMemberBday.profile?.full_name ||
                   editingMemberBday.profile?.email ||
                   t.common.unknownMember}
               </p>
-              <p className="text-[11px] text-[#78726A]">
+              <p className="text-xs text-[#78726A]">
                 {editingMemberBday.profile?.email}
               </p>
             </div>
@@ -1472,7 +1463,7 @@ export default function FamilyManagementPage() {
                 htmlFor="member-bday-input"
                 className="mb-1 block text-xs font-semibold text-[#524D47]"
               >
-                {language === "es" ? "Fecha de nacimiento" : "Birthday"}
+                {language === "es" ? "Fecha de nacimiento" : "Birth Date"}
               </label>
               <input
                 id="member-bday-input"
@@ -1483,42 +1474,33 @@ export default function FamilyManagementPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2">
-              {memberBdayDate ? (
+            <div className="space-y-2 pt-1">
+              <button
+                type="submit"
+                disabled={savingMemberBday}
+                className="btn-primary w-full rounded-xl py-3 text-[15px]"
+              >
+                {savingMemberBday ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{t.common.saving}</span>
+                  </>
+                ) : (
+                  <span>
+                    {language === "es" ? "Guardar cumpleaños" : "Save Birthday"}
+                  </span>
+                )}
+              </button>
+
+              {memberBdayDate && (
                 <button
                   type="button"
                   onClick={() => setMemberBdayDate("")}
-                  className="rounded-xl px-2.5 py-2 text-xs font-semibold text-[#C45D3E] hover:bg-[#FDF5F3] cursor-pointer"
+                  className="w-full rounded-xl py-2 text-xs font-semibold text-[#C45D3E] hover:bg-[#FDF5F3] cursor-pointer"
                 >
                   {language === "es" ? "Quitar fecha" : "Clear date"}
                 </button>
-              ) : (
-                <span />
               )}
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingMemberBday(null)}
-                  className="btn-secondary py-2.5"
-                >
-                  {t.common.cancel}
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingMemberBday}
-                  className="btn-primary py-2.5"
-                >
-                  {savingMemberBday ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>{t.common.saving}</span>
-                    </>
-                  ) : (
-                    <span>{t.common.save}</span>
-                  )}
-                </button>
-              </div>
             </div>
           </form>
         )}

@@ -3,7 +3,6 @@
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { useVisualViewport } from "@/hooks/useVisualViewport";
 
 interface ModalProps {
   open: boolean;
@@ -23,8 +22,6 @@ export function Modal({
   maxWidthClass = "sm:max-w-lg",
 }: ModalProps) {
   const { t } = useLanguage();
-  const { height: viewportHeight, offsetTop, isMobile } =
-    useVisualViewport(open);
 
   useEffect(() => {
     if (!open) return;
@@ -53,42 +50,37 @@ export function Modal({
 
   if (!open) return null;
 
-  const mobileViewportStyle: React.CSSProperties | undefined =
-    isMobile && viewportHeight
-      ? {
-          height: `${viewportHeight}px`,
-          top: `${offsetTop}px`,
-          bottom: "auto",
-        }
-      : undefined;
-
-  const mobilePanelStyle: React.CSSProperties | undefined =
-    isMobile && viewportHeight
-      ? { height: `${viewportHeight}px` }
-      : undefined;
+  const snapScrollToTop = (e: React.FocusEvent<HTMLDivElement>) => {
+    const tag = e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      if (typeof window !== "undefined") {
+        window.scrollTo(0, 0);
+      }
+    }
+  };
 
   return (
     <div
-      style={mobileViewportStyle}
-      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[#FAF8F5] p-0 sm:inset-0 sm:h-auto sm:items-center sm:justify-center sm:bg-[#18241E]/55 sm:p-4 sm:backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex w-full flex-col overflow-hidden overscroll-none bg-[#FAF8F5] p-0 sm:items-center sm:justify-center sm:bg-[#18241E]/55 sm:p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
+      onFocusCapture={snapScrollToTop}
+      onBlurCapture={snapScrollToTop}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        style={mobilePanelStyle}
         className={`box-border flex h-full w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] ${maxWidthClass} sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-[#E7E1D8] sm:bg-white sm:shadow-2xl`}
       >
-        {/* Sticky Single-Row Header: Cancel left + Title centered on mobile; Title left + X right on desktop */}
+        {/* Static Sticky Single-Row Header: Cancel left + Title centered on mobile; Title left + X right on desktop */}
         <div className="relative flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#FAF8F5] px-3 sm:h-auto sm:border-[#EFEAE2] sm:bg-white sm:px-5 sm:py-3.5">
           {/* Mobile Cancel button (left) */}
           <button
             type="button"
             onClick={onClose}
-            className="z-10 inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-sm font-semibold text-[#2C4C3B] transition hover:bg-black/[0.04] sm:hidden cursor-pointer"
+            className="z-10 inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-sm font-semibold text-[#2C4C3B] sm:hidden cursor-pointer"
           >
             {t.common.cancel}
           </button>
@@ -112,7 +104,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="hidden shrink-0 rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#F3EFE9] hover:text-[#1A1816] sm:inline-flex cursor-pointer"
+            className="hidden shrink-0 rounded-lg p-1.5 text-[#78716C] hover:bg-[#F3EFE9] hover:text-[#1A1816] sm:inline-flex cursor-pointer"
             aria-label={t.common.close}
           >
             <X className="h-5 w-5" />
@@ -122,7 +114,7 @@ export function Modal({
           <span className="w-12 shrink-0 sm:hidden" aria-hidden="true" />
         </div>
 
-        {/* Top-Anchored Scrollable Body (fits strictly above iOS keyboard) */}
+        {/* Top-Anchored Scrollable Body (static container — zero iOS resize oscillation) */}
         <div className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-5 sm:pt-4 sm:pb-4">
           {children}
         </div>
