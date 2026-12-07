@@ -39,23 +39,29 @@ export function addLoanPeriodToDate(
 
 export interface KidsIncomeSplit {
   tithing: number;
-  charity: number;
   savings: number;
+  investments: number;
   spendable: number;
 }
 
+/**
+ * Automatic income split: deducts Tithing, Savings, and Investments only,
+ * leaving the remainder in Spendable. Fast Offering & Charity are 0% auto.
+ */
 export function calculateKidsIncomeSplit(
   amount: number,
   tithingPct = 10,
-  charityPct = 10,
-  savingsPct = 30
+  savingsPct = 30,
+  investmentsPct = 10
 ): KidsIncomeSplit {
   const safe = Number.isFinite(amount) && amount > 0 ? roundCents(amount) : 0;
   const tithing = roundCents((safe * tithingPct) / 100);
-  const charity = roundCents((safe * charityPct) / 100);
   const savings = roundCents((safe * savingsPct) / 100);
-  const spendable = roundCents(Math.max(0, safe - tithing - charity - savings));
-  return { tithing, charity, savings, spendable };
+  const investments = roundCents((safe * investmentsPct) / 100);
+  const spendable = roundCents(
+    Math.max(0, safe - tithing - savings - investments)
+  );
+  return { tithing, savings, investments, spendable };
 }
 
 export interface MiniLoanSimulation {

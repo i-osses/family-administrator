@@ -3,18 +3,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowRightLeft,
   Calendar,
   ChevronDown,
   ChevronUp,
   Edit3,
   HandHeart,
-  HeartHandshake,
   Landmark,
   Loader2,
   PiggyBank,
   Scale,
   Settings,
   Trash2,
+  TrendingUp,
   Wallet,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -25,16 +26,24 @@ import { Modal } from "@/components/ui/Modal";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
-import { extractMemberFirstName } from "@/lib/memberName";
+import {
+  collectHouseholdSurnames,
+  extractMemberFirstName,
+} from "@/lib/memberName";
 import {
   autoRecoverLegacyBudgetToWallet,
+  computeRowDeltas,
   getOrCreatePersonalWallet,
+  getWalletInvestmentsPct,
+  getWalletTotalBalance,
   recomputeWalletBalancesFromLedger,
+  safeInsertWalletTx,
   syncWalletIncomeToBudget,
   syncWalletSettingsToBudget,
   syncWalletSpendToBudget,
   syncWalletTxDeleteFromBudget,
   syncWalletTxEditToBudget,
+  type SixSubAccountDeltas,
 } from "@/lib/walletSync";
 import {
   addLoanPeriodToDate,
@@ -49,12 +58,21 @@ import type {
   LoanPeriodType,
   MiniLoan,
   WalletIncomeSource,
+  WalletOfferingTarget,
   WalletSpendBucket,
   WalletTransaction,
 } from "@/types/database";
 
 const INSTALLMENT_OPTIONS: LoanInstallmentOption[] = [2, 4, 6, 8];
-const SPEND_BUCKETS: WalletSpendBucket[] = ["spendable", "tithing", "charity"];
+const SPEND_BUCKETS: WalletSpendBucket[] = [
+  "spendable",
+  "tithing",
+  "fast_offering",
+  "charity",
+  "savings",
+  "investments",
+];
+const OFFERING_TARGETS: WalletOfferingTarget[] = ["fast_offering", "charity"];
 const INCOME_SOURCES: WalletIncomeSource[] = [
   "allowance",
   "chores",
@@ -77,86 +95,62 @@ function normalizeWallet(
       ? row.loan_period_type
       : "weekly";
 
+  const investmentsPct = getWalletInvestmentsPct(row);
+
   return {
     ...row,
     tithing_balance: Number(row.tithing_balance) || 0,
+    fast_offering_balance: Number(row.fast_offering_balance) || 0,
     charity_balance: Number(row.charity_balance) || 0,
     savings_balance: Number(row.savings_balance) || 0,
+    investments_balance: Number(row.investments_balance) || 0,
     spendable_balance: Number(row.spendable_balance) || 0,
     tithing_pct: Number(row.tithing_pct ?? 10),
-    charity_pct: Number(row.charity_pct ?? 10),
+    charity_pct: Number(row.charity_pct ?? 0),
     savings_pct: Number(row.savings_pct ?? 30),
+    investments_pct: investmentsPct,
     spendable_pct: Number(row.spendable_pct ?? 50),
     loan_interest_rate: Number.isFinite(rate) ? rate : fallbackInterestRate,
     loan_period_type: period,
   };
 }
 
-function getWalletTotal(w: KidWallet): number {
-  return roundCents(
-    w.tithing_balance +
-      w.charity_balance +
-      w.savings_balance +
-      w.spendable_balance
+function getSubAccountBalance(w: KidWallet, bucket: WalletSpendBucket): number {
+  switch (bucket) {
+    case "tithing":
+      return Number(w.tithing_balance) || 0;
+    case "fast_offering":
+      return Number(w.fast_offering_balance) || 0;
+    case "charity":
+      return Number(w.charity_balance) || 0;
+    case "savings":
+      return Number(w.savings_balance) || 0;
+    case "investments":
+      return Number(w.investments_balance) || 0;
+    default:
+      return Number(w.spendable_balance) || 0;
+  }
+}
+
+function isSchemaFallbackError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  return (
+    err.code === "42703" ||
+    err.code === "PGRST204" ||
+    err.code === "23514" ||
+    Boolean(err.message && /column .* does not exist/i.test(err.message))
   );
 }
 
 interface ComputedTxRow {
   tx: WalletTransaction;
   isPositive: boolean;
+  isTransfer: boolean;
   runningBefore: number;
   runningAfter: number;
-  deltas: {
-    tithing: number;
-    charity: number;
-    savings: number;
-    spendable: number;
-  };
-}
-
-function deriveTxDeltas(
-  tx: WalletTransaction,
-  wallet: KidWallet
-): { tithing: number; charity: number; savings: number; spendable: number } {
-  const hasStored =
-    Number(tx.tithing_delta || 0) !== 0 ||
-    Number(tx.charity_delta || 0) !== 0 ||
-    Number(tx.savings_delta || 0) !== 0 ||
-    Number(tx.spendable_delta || 0) !== 0;
-
-  if (hasStored) {
-    return {
-      tithing: Number(tx.tithing_delta || 0),
-      charity: Number(tx.charity_delta || 0),
-      savings: Number(tx.savings_delta || 0),
-      spendable: Number(tx.spendable_delta || 0),
-    };
-  }
-
-  const amt = roundCents(Number(tx.amount) || 0);
-  if (tx.type === "income") {
-    const split = calculateKidsIncomeSplit(
-      amt,
-      wallet.tithing_pct,
-      wallet.charity_pct,
-      wallet.savings_pct
-    );
-    return split;
-  }
-  if (tx.type === "loan_disbursement") {
-    return { tithing: 0, charity: 0, savings: 0, spendable: amt };
-  }
-  // spend or loan_payment
-  if (tx.bucket === "tithing") {
-    return { tithing: -amt, charity: 0, savings: 0, spendable: 0 };
-  }
-  if (tx.bucket === "charity") {
-    return { tithing: 0, charity: -amt, savings: 0, spendable: 0 };
-  }
-  if (tx.bucket === "savings") {
-    return { tithing: 0, charity: 0, savings: -amt, spendable: 0 };
-  }
-  return { tithing: 0, charity: 0, savings: 0, spendable: -amt };
+  deltas: SixSubAccountDeltas;
 }
 
 export function KidsStewardshipWallet({
@@ -176,6 +170,11 @@ export function KidsStewardshipWallet({
     isParentAdmin && moduleSettings.kids_wallet_enabled && members.length > 1
   );
 
+  const householdSurnames = useMemo(
+    () => collectHouseholdSurnames(members),
+    [members]
+  );
+
   // Selected wallet owner (defaults to current user "Me")
   const [selectedUserId, setSelectedUserId] = useState<string>(profile.id);
   const effectiveUserId = showChildSwitcher ? selectedUserId : profile.id;
@@ -187,7 +186,7 @@ export function KidsStewardshipWallet({
   const [bucketsExpanded, setBucketsExpanded] = useState(false);
   const [payingLoanId, setPayingLoanId] = useState<string | null>(null);
 
-  // Record Spend modal (logical order: Pay From -> Amount -> Item & Date -> Confirm)
+  // Record Spend modal (Pay From -> Amount -> Item & Date -> Confirm)
   const [spendOpen, setSpendOpen] = useState(false);
   const [spendBucket, setSpendBucket] =
     useState<WalletSpendBucket>("spendable");
@@ -196,7 +195,7 @@ export function KidsStewardshipWallet({
   const [spendDate, setSpendDate] = useState(todayLocalDateInput);
   const [savingSpend, setSavingSpend] = useState(false);
 
-  // Add Money modal (logical order: Source -> Amount -> Item & Date -> Split -> Confirm)
+  // Add Money modal (Source -> Amount -> Item & Date -> Split -> Confirm)
   const [incomeOpen, setIncomeOpen] = useState(false);
   const [incomeSource, setIncomeSource] =
     useState<WalletIncomeSource>("allowance");
@@ -204,6 +203,15 @@ export function KidsStewardshipWallet({
   const [incomeItem, setIncomeItem] = useState("");
   const [incomeDate, setIncomeDate] = useState(todayLocalDateInput);
   const [savingIncome, setSavingIncome] = useState(false);
+
+  // Allocate Offering modal (Spendable -> Fast Offering | Charity)
+  const [allocateOpen, setAllocateOpen] = useState(false);
+  const [allocateTarget, setAllocateTarget] =
+    useState<WalletOfferingTarget>("fast_offering");
+  const [allocateAmount, setAllocateAmount] = useState("");
+  const [allocateNote, setAllocateNote] = useState("");
+  const [allocateDate, setAllocateDate] = useState(todayLocalDateInput);
+  const [savingAllocate, setSavingAllocate] = useState(false);
 
   // Bank of Mom & Dad Mini-Loan modal
   const [loanOpen, setLoanOpen] = useState(false);
@@ -213,11 +221,11 @@ export function KidsStewardshipWallet({
     useState<LoanInstallmentOption>(4);
   const [savingLoan, setSavingLoan] = useState(false);
 
-  // Settings / Rates modal (100% customizable percentages + loan rate + period)
+  // Settings / Rates modal (Tithing + Savings + Investments + Spendable = 100%)
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tithingPctDraft, setTithingPctDraft] = useState("10");
-  const [charityPctDraft, setCharityPctDraft] = useState("10");
   const [savingsPctDraft, setSavingsPctDraft] = useState("30");
+  const [investmentsPctDraft, setInvestmentsPctDraft] = useState("10");
   const [spendablePctDraft, setSpendablePctDraft] = useState("50");
   const [loanRateDraft, setLoanRateDraft] = useState("10");
   const [loanPeriodDraft, setLoanPeriodDraft] =
@@ -261,14 +269,31 @@ export function KidsStewardshipWallet({
                 .eq("child_user_id", effectiveUserId)
                 .maybeSingle();
               if (found) return found as KidWallet;
-              const { data: created } = await supabase
+              const insertRes = await supabase
                 .from("kid_wallets")
                 .insert({
                   household_id: activeFamily.id,
                   child_user_id: effectiveUserId,
+                  tithing_pct: 10,
+                  charity_pct: 0,
+                  savings_pct: 30,
+                  investments_pct: 10,
+                  spendable_pct: 50,
                 })
                 .select("*")
                 .single();
+              let created = insertRes.data;
+              if (insertRes.error && isSchemaFallbackError(insertRes.error)) {
+                const retry = await supabase
+                  .from("kid_wallets")
+                  .insert({
+                    household_id: activeFamily.id,
+                    child_user_id: effectiveUserId,
+                  })
+                  .select("*")
+                  .single();
+                created = retry.data;
+              }
               return (created as KidWallet | null) ?? null;
             })();
 
@@ -362,15 +387,17 @@ export function KidsStewardshipWallet({
     return () => window.clearTimeout(timer);
   }, [autoOpenSheet, loading, wallet]);
 
-  // Compute banking-grade running balances across transaction rows
+  // Compute banking-grade running balances across transaction rows (handling internal transfers cleanly)
   const statementRows = useMemo<ComputedTxRow[]>(() => {
     if (!wallet) return [];
-    let runningCursor = getWalletTotal(wallet);
+    let runningCursor = getWalletTotalBalance(wallet);
     return transactions.map((tx) => {
+      const deltas = computeRowDeltas(tx, wallet);
+      const isTransfer = tx.type === "transfer";
       const isPositive =
         tx.type === "income" || tx.type === "loan_disbursement";
       const amt = roundCents(Number(tx.amount) || 0);
-      const signed = isPositive ? amt : -amt;
+      const signed = isTransfer ? 0 : isPositive ? amt : -amt;
       const after =
         tx.balance_after !== null && tx.balance_after !== undefined
           ? roundCents(Number(tx.balance_after))
@@ -383,9 +410,10 @@ export function KidsStewardshipWallet({
       return {
         tx,
         isPositive,
+        isTransfer,
         runningBefore: before,
         runningAfter: after,
-        deltas: deriveTxDeltas(tx, wallet),
+        deltas,
       };
     });
   }, [transactions, wallet]);
@@ -404,8 +432,8 @@ export function KidsStewardshipWallet({
     return calculateKidsIncomeSplit(
       parsed,
       wallet?.tithing_pct ?? 10,
-      wallet?.charity_pct ?? 10,
-      wallet?.savings_pct ?? 30
+      wallet?.savings_pct ?? 30,
+      wallet ? getWalletInvestmentsPct(wallet) : 10
     );
   }, [incomeAmount, wallet]);
 
@@ -426,11 +454,16 @@ export function KidsStewardshipWallet({
   const settingsSum = useMemo(() => {
     return roundCents(
       (Number(tithingPctDraft) || 0) +
-        (Number(charityPctDraft) || 0) +
         (Number(savingsPctDraft) || 0) +
+        (Number(investmentsPctDraft) || 0) +
         (Number(spendablePctDraft) || 0)
     );
-  }, [tithingPctDraft, charityPctDraft, savingsPctDraft, spendablePctDraft]);
+  }, [
+    tithingPctDraft,
+    savingsPctDraft,
+    investmentsPctDraft,
+    spendablePctDraft,
+  ]);
 
   const openSpendSheet = (bucket: WalletSpendBucket = "spendable") => {
     setSpendBucket(bucket);
@@ -448,6 +481,16 @@ export function KidsStewardshipWallet({
     setIncomeOpen(true);
   };
 
+  const openAllocateSheet = (
+    target: WalletOfferingTarget = "fast_offering"
+  ) => {
+    setAllocateTarget(target);
+    setAllocateAmount("");
+    setAllocateNote("");
+    setAllocateDate(todayLocalDateInput());
+    setAllocateOpen(true);
+  };
+
   const openLoanSheet = () => {
     setLoanItemName("");
     setLoanAmount("");
@@ -458,8 +501,8 @@ export function KidsStewardshipWallet({
   const openSettingsSheet = () => {
     if (!wallet) return;
     setTithingPctDraft(String(wallet.tithing_pct));
-    setCharityPctDraft(String(wallet.charity_pct));
     setSavingsPctDraft(String(wallet.savings_pct));
+    setInvestmentsPctDraft(String(getWalletInvestmentsPct(wallet)));
     setSpendablePctDraft(String(wallet.spendable_pct));
     setLoanRateDraft(String(walletInterestRate));
     setLoanPeriodDraft(walletLoanPeriod);
@@ -478,17 +521,19 @@ export function KidsStewardshipWallet({
     if (!wallet) return;
 
     const tPct = roundCents(Number(tithingPctDraft) || 0);
-    const cPct = roundCents(Number(charityPctDraft) || 0);
     const sPct = roundCents(Number(savingsPctDraft) || 0);
+    const invPct = roundCents(Number(investmentsPctDraft) || 0);
     const spPct = roundCents(Number(spendablePctDraft) || 0);
-    const rate = roundCents(Math.max(0, Math.min(100, Number(loanRateDraft) || 0)));
+    const rate = roundCents(
+      Math.max(0, Math.min(100, Number(loanRateDraft) || 0))
+    );
 
     if (
       tPct < 0 ||
-      cPct < 0 ||
       sPct < 0 ||
+      invPct < 0 ||
       spPct < 0 ||
-      Math.abs(roundCents(tPct + cPct + sPct + spPct) - 100) > 0.01
+      Math.abs(roundCents(tPct + sPct + invPct + spPct) - 100) > 0.01
     ) {
       showToast(kw.settingsSumMustEqual100, "error");
       return;
@@ -497,12 +542,13 @@ export function KidsStewardshipWallet({
     setSavingSettings(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase
+      let { error } = await supabase
         .from("kid_wallets")
         .update({
           tithing_pct: tPct,
-          charity_pct: cPct,
+          charity_pct: 0,
           savings_pct: sPct,
+          investments_pct: invPct,
           spendable_pct: spPct,
           loan_interest_rate: rate,
           loan_period_type: loanPeriodDraft,
@@ -510,10 +556,26 @@ export function KidsStewardshipWallet({
         })
         .eq("id", wallet.id);
 
+      if (error && isSchemaFallbackError(error)) {
+        const retry = await supabase
+          .from("kid_wallets")
+          .update({
+            tithing_pct: tPct,
+            charity_pct: invPct,
+            savings_pct: sPct,
+            spendable_pct: spPct,
+            loan_interest_rate: rate,
+            loan_period_type: loanPeriodDraft,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", wallet.id);
+        error = retry.error;
+      }
+
       if (error) throw error;
 
       if (effectiveUserId === profile.id) {
-        await syncWalletSettingsToBudget(supabase, profile.id, tPct, cPct, sPct);
+        await syncWalletSettingsToBudget(supabase, profile.id, tPct, invPct, sPct);
       }
 
       setSettingsOpen(false);
@@ -536,43 +598,73 @@ export function KidsStewardshipWallet({
     const description = spendItem.trim();
     if (!Number.isFinite(parsed) || parsed <= 0 || !description) return;
 
-    const currentBucketBal =
-      spendBucket === "spendable"
-        ? wallet.spendable_balance
-        : spendBucket === "tithing"
-          ? wallet.tithing_balance
-          : wallet.charity_balance;
-
+    const currentBucketBal = getSubAccountBalance(wallet, spendBucket);
     if (parsed > currentBucketBal) {
       showToast(kw.insufficientBucketToast, "error");
       return;
     }
 
-    const totalBefore = getWalletTotal(wallet);
+    const totalBefore = getWalletTotalBalance(wallet);
     const totalAfter = roundCents(totalBefore - parsed);
     const txDate = spendDate || todayLocalDateInput();
 
     setSavingSpend(true);
     try {
       const supabase = createClient();
-      const { error: walletError } = await supabase
+
+      const nextTithing =
+        spendBucket === "tithing"
+          ? roundCents(wallet.tithing_balance - parsed)
+          : wallet.tithing_balance;
+      const nextFastOffering =
+        spendBucket === "fast_offering"
+          ? roundCents((wallet.fast_offering_balance ?? 0) - parsed)
+          : (wallet.fast_offering_balance ?? 0);
+      const nextCharity =
+        spendBucket === "charity"
+          ? roundCents(wallet.charity_balance - parsed)
+          : wallet.charity_balance;
+      const nextSavings =
+        spendBucket === "savings"
+          ? roundCents(wallet.savings_balance - parsed)
+          : wallet.savings_balance;
+      const nextInvestments =
+        spendBucket === "investments"
+          ? roundCents((wallet.investments_balance ?? 0) - parsed)
+          : (wallet.investments_balance ?? 0);
+      const nextSpendable =
+        spendBucket === "spendable"
+          ? roundCents(wallet.spendable_balance - parsed)
+          : wallet.spendable_balance;
+
+      let { error: walletError } = await supabase
         .from("kid_wallets")
         .update({
-          spendable_balance:
-            spendBucket === "spendable"
-              ? roundCents(wallet.spendable_balance - parsed)
-              : wallet.spendable_balance,
-          tithing_balance:
-            spendBucket === "tithing"
-              ? roundCents(wallet.tithing_balance - parsed)
-              : wallet.tithing_balance,
-          charity_balance:
-            spendBucket === "charity"
-              ? roundCents(wallet.charity_balance - parsed)
-              : wallet.charity_balance,
+          tithing_balance: nextTithing,
+          fast_offering_balance: nextFastOffering,
+          charity_balance: nextCharity,
+          savings_balance: nextSavings,
+          investments_balance: nextInvestments,
+          spendable_balance: nextSpendable,
           updated_at: new Date().toISOString(),
         })
         .eq("id", wallet.id);
+
+      if (walletError && isSchemaFallbackError(walletError)) {
+        const retry = await supabase
+          .from("kid_wallets")
+          .update({
+            tithing_balance: nextTithing,
+            charity_balance: roundCents(
+              nextCharity + nextFastOffering + nextInvestments
+            ),
+            savings_balance: nextSavings,
+            spendable_balance: nextSpendable,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", wallet.id);
+        walletError = retry.error;
+      }
 
       if (walletError) throw walletError;
 
@@ -587,39 +679,27 @@ export function KidsStewardshipWallet({
             })
           : null;
 
-      const baseTxPayload = {
+      const ok = await safeInsertWalletTx(supabase, {
         wallet_id: wallet.id,
         household_id: activeFamily.id,
-        type: "spend" as const,
+        type: "spend",
         bucket: spendBucket,
         amount: parsed,
         source_or_bucket: spendBucket,
         item_description: description,
         transaction_date: txDate,
         tithing_delta: spendBucket === "tithing" ? -parsed : 0,
+        fast_offering_delta: spendBucket === "fast_offering" ? -parsed : 0,
         charity_delta: spendBucket === "charity" ? -parsed : 0,
-        savings_delta: 0,
+        savings_delta: spendBucket === "savings" ? -parsed : 0,
+        investments_delta: spendBucket === "investments" ? -parsed : 0,
         spendable_delta: spendBucket === "spendable" ? -parsed : 0,
         balance_before: totalBefore,
         balance_after: totalAfter,
-      };
+        source_bucket_tx_id: sourceBucketTxId,
+      });
 
-      const insertPayload: Record<string, unknown> = sourceBucketTxId
-        ? { ...baseTxPayload, source_bucket_tx_id: sourceBucketTxId }
-        : baseTxPayload;
-
-      let { error: txError } = await supabase
-        .from("wallet_transactions")
-        .insert(insertPayload);
-
-      if (txError && (txError.code === "42703" || txError.code === "PGRST204")) {
-        const retry = await supabase
-          .from("wallet_transactions")
-          .insert(baseTxPayload);
-        txError = retry.error;
-      }
-
-      if (txError) throw txError;
+      if (!ok) throw new Error(t.errors.generic);
 
       setSpendOpen(false);
       showToast(kw.spendSavedToast, "success");
@@ -634,6 +714,94 @@ export function KidsStewardshipWallet({
     }
   };
 
+  const handleConfirmAllocate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wallet || !activeFamily) return;
+    const parsed = roundCents(Number(allocateAmount));
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+
+    if (parsed > wallet.spendable_balance) {
+      showToast(kw.insufficientBucketToast, "error");
+      return;
+    }
+
+    const totalBefore = getWalletTotalBalance(wallet);
+    const txDate = allocateDate || todayLocalDateInput();
+    const note =
+      allocateNote.trim() || kw.offeringTargetOptions[allocateTarget];
+
+    setSavingAllocate(true);
+    try {
+      const supabase = createClient();
+
+      const nextSpendable = roundCents(wallet.spendable_balance - parsed);
+      const nextFastOffering =
+        allocateTarget === "fast_offering"
+          ? roundCents((wallet.fast_offering_balance ?? 0) + parsed)
+          : (wallet.fast_offering_balance ?? 0);
+      const nextCharity =
+        allocateTarget === "charity"
+          ? roundCents(wallet.charity_balance + parsed)
+          : wallet.charity_balance;
+
+      let { error: walletError } = await supabase
+        .from("kid_wallets")
+        .update({
+          spendable_balance: nextSpendable,
+          fast_offering_balance: nextFastOffering,
+          charity_balance: nextCharity,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", wallet.id);
+
+      if (walletError && isSchemaFallbackError(walletError)) {
+        const retry = await supabase
+          .from("kid_wallets")
+          .update({
+            spendable_balance: nextSpendable,
+            charity_balance: roundCents(nextCharity + nextFastOffering),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", wallet.id);
+        walletError = retry.error;
+      }
+
+      if (walletError) throw walletError;
+
+      const ok = await safeInsertWalletTx(supabase, {
+        wallet_id: wallet.id,
+        household_id: activeFamily.id,
+        type: "transfer",
+        bucket: allocateTarget,
+        amount: parsed,
+        source_or_bucket: allocateTarget,
+        item_description: note,
+        transaction_date: txDate,
+        tithing_delta: 0,
+        fast_offering_delta: allocateTarget === "fast_offering" ? parsed : 0,
+        charity_delta: allocateTarget === "charity" ? parsed : 0,
+        savings_delta: 0,
+        investments_delta: 0,
+        spendable_delta: -parsed,
+        balance_before: totalBefore,
+        balance_after: totalBefore,
+      });
+
+      if (!ok) throw new Error(t.errors.generic);
+
+      setAllocateOpen(false);
+      showToast(kw.allocateSavedToast, "success");
+      await loadWalletData();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t.errors.generic,
+        "error"
+      );
+    } finally {
+      setSavingAllocate(false);
+    }
+  };
+
   const handleConfirmIncome = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wallet || !activeFamily) return;
@@ -641,31 +809,56 @@ export function KidsStewardshipWallet({
     const description = incomeItem.trim();
     if (!Number.isFinite(parsed) || parsed <= 0 || !description) return;
 
+    const invPct = getWalletInvestmentsPct(wallet);
     const split = calculateKidsIncomeSplit(
       parsed,
       wallet.tithing_pct,
-      wallet.charity_pct,
-      wallet.savings_pct
+      wallet.savings_pct,
+      invPct
     );
-    const totalBefore = getWalletTotal(wallet);
+    const totalBefore = getWalletTotalBalance(wallet);
     const totalAfter = roundCents(totalBefore + parsed);
     const txDate = incomeDate || todayLocalDateInput();
 
     setSavingIncome(true);
     try {
       const supabase = createClient();
-      const { error: walletError } = await supabase
+
+      const nextTithing = roundCents(wallet.tithing_balance + split.tithing);
+      const nextSavings = roundCents(wallet.savings_balance + split.savings);
+      const nextInvestments = roundCents(
+        (wallet.investments_balance ?? 0) + split.investments
+      );
+      const nextSpendable = roundCents(
+        wallet.spendable_balance + split.spendable
+      );
+
+      let { error: walletError } = await supabase
         .from("kid_wallets")
         .update({
-          tithing_balance: roundCents(wallet.tithing_balance + split.tithing),
-          charity_balance: roundCents(wallet.charity_balance + split.charity),
-          savings_balance: roundCents(wallet.savings_balance + split.savings),
-          spendable_balance: roundCents(
-            wallet.spendable_balance + split.spendable
-          ),
+          tithing_balance: nextTithing,
+          savings_balance: nextSavings,
+          investments_balance: nextInvestments,
+          spendable_balance: nextSpendable,
           updated_at: new Date().toISOString(),
         })
         .eq("id", wallet.id);
+
+      if (walletError && isSchemaFallbackError(walletError)) {
+        const retry = await supabase
+          .from("kid_wallets")
+          .update({
+            tithing_balance: nextTithing,
+            charity_balance: roundCents(
+              wallet.charity_balance + split.investments
+            ),
+            savings_balance: nextSavings,
+            spendable_balance: nextSpendable,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", wallet.id);
+        walletError = retry.error;
+      }
 
       if (walletError) throw walletError;
 
@@ -676,49 +869,37 @@ export function KidsStewardshipWallet({
               source: description,
               amount: parsed,
               tithingPct: wallet.tithing_pct,
-              charityPct: wallet.charity_pct,
+              investmentsPct: invPct,
               savingsPct: wallet.savings_pct,
               tithingAmount: split.tithing,
-              charityAmount: split.charity,
+              investmentsAmount: split.investments,
               savingsAmount: split.savings,
               spendableAmount: split.spendable,
               entryDate: txDate,
             })
           : null;
 
-      const baseTxPayload = {
+      const ok = await safeInsertWalletTx(supabase, {
         wallet_id: wallet.id,
         household_id: activeFamily.id,
-        type: "income" as const,
-        bucket: "auto_split" as const,
+        type: "income",
+        bucket: "auto_split",
         amount: parsed,
         source_or_bucket: incomeSource,
         item_description: description,
         transaction_date: txDate,
         tithing_delta: split.tithing,
-        charity_delta: split.charity,
+        fast_offering_delta: 0,
+        charity_delta: 0,
         savings_delta: split.savings,
+        investments_delta: split.investments,
         spendable_delta: split.spendable,
         balance_before: totalBefore,
         balance_after: totalAfter,
-      };
+        source_income_id: sourceIncomeId,
+      });
 
-      const insertPayload: Record<string, unknown> = sourceIncomeId
-        ? { ...baseTxPayload, source_income_id: sourceIncomeId }
-        : baseTxPayload;
-
-      let { error: txError } = await supabase
-        .from("wallet_transactions")
-        .insert(insertPayload);
-
-      if (txError && (txError.code === "42703" || txError.code === "PGRST204")) {
-        const retry = await supabase
-          .from("wallet_transactions")
-          .insert(baseTxPayload);
-        txError = retry.error;
-      }
-
-      if (txError) throw txError;
+      if (!ok) throw new Error(t.errors.generic);
 
       setIncomeOpen(false);
       showToast(kw.incomeSavedToast, "success");
@@ -786,7 +967,7 @@ export function KidsStewardshipWallet({
       return;
     }
 
-    const totalBefore = getWalletTotal(wallet);
+    const totalBefore = getWalletTotalBalance(wallet);
     const totalAfter = roundCents(totalBefore - installment);
 
     setPayingLoanId(loan.id);
@@ -814,26 +995,26 @@ export function KidsStewardshipWallet({
 
       if (walletError) throw walletError;
 
-      const { error: txError } = await supabase
-        .from("wallet_transactions")
-        .insert({
-          wallet_id: wallet.id,
-          household_id: activeFamily.id,
-          type: "loan_payment",
-          bucket: "spendable",
-          amount: installment,
-          source_or_bucket: "spendable",
-          item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
-          transaction_date: todayLocalDateInput(),
-          tithing_delta: 0,
-          charity_delta: 0,
-          savings_delta: 0,
-          spendable_delta: -installment,
-          balance_before: totalBefore,
-          balance_after: totalAfter,
-        });
+      const ok = await safeInsertWalletTx(supabase, {
+        wallet_id: wallet.id,
+        household_id: activeFamily.id,
+        type: "loan_payment",
+        bucket: "spendable",
+        amount: installment,
+        source_or_bucket: "spendable",
+        item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
+        transaction_date: todayLocalDateInput(),
+        tithing_delta: 0,
+        fast_offering_delta: 0,
+        charity_delta: 0,
+        savings_delta: 0,
+        investments_delta: 0,
+        spendable_delta: -installment,
+        balance_before: totalBefore,
+        balance_after: totalAfter,
+      });
 
-      if (txError) throw txError;
+      if (!ok) throw new Error(t.errors.generic);
 
       const { error: loanError } = await supabase
         .from("mini_loans")
@@ -939,11 +1120,15 @@ export function KidsStewardshipWallet({
   };
 
   const getTxBadgeLabel = (tx: WalletTransaction): string => {
+    if (tx.type === "transfer") return kw.txBadges.offeringAllocated;
     if (tx.type === "loan_disbursement") return kw.txBadges.loanFunded;
     if (tx.type === "loan_payment") return kw.txBadges.loanPayment;
     if (tx.type === "spend") {
       if (tx.bucket === "tithing") return kw.txBadges.tithingPaid;
+      if (tx.bucket === "fast_offering") return kw.txBadges.fastOfferingPaid;
       if (tx.bucket === "charity") return kw.txBadges.charityPaid;
+      if (tx.bucket === "savings") return kw.txBadges.savingsPaid;
+      if (tx.bucket === "investments") return kw.txBadges.investmentsPaid;
       return kw.txBadges.spend;
     }
     if (tx.source_or_bucket === "allowance") return kw.txBadges.allowance;
@@ -959,7 +1144,8 @@ export function KidsStewardshipWallet({
     selectedMember?.profile?.email ??
       (effectiveUserId === profile.id ? profile.email : null),
     activeFamily?.name,
-    ""
+    "",
+    householdSurnames
   );
 
   const walletHeading = ownerName
@@ -988,28 +1174,16 @@ export function KidsStewardshipWallet({
     return null;
   }
 
-  const totalWalletBalance = getWalletTotal(wallet);
+  const totalWalletBalance = getWalletTotalBalance(wallet);
   const canUseLoans = Boolean(moduleSettings.kids_wallet_enabled);
+  const investmentsPct = getWalletInvestmentsPct(wallet);
+  const fastOfferingBalance = Number(wallet.fast_offering_balance) || 0;
+  const investmentsBalance = Number(wallet.investments_balance) || 0;
+  const givingCombinedTotal = roundCents(
+    wallet.tithing_balance + fastOfferingBalance + wallet.charity_balance
+  );
 
-  const stewardshipBuckets = [
-    {
-      key: "tithing" as const,
-      label: kw.buckets.tithing,
-      pct: wallet.tithing_pct,
-      balance: wallet.tithing_balance,
-      icon: HandHeart,
-      tint: "bg-[#FAF4E6] text-[#9E7022]",
-      clickableSpend: "tithing" as WalletSpendBucket,
-    },
-    {
-      key: "charity" as const,
-      label: kw.buckets.charity,
-      pct: wallet.charity_pct,
-      balance: wallet.charity_balance,
-      icon: HeartHandshake,
-      tint: "bg-[#EBF2F8] text-[#3B6998]",
-      clickableSpend: "charity" as WalletSpendBucket,
-    },
+  const otherBuckets = [
     {
       key: "savings" as const,
       label: kw.buckets.savings,
@@ -1017,7 +1191,16 @@ export function KidsStewardshipWallet({
       balance: wallet.savings_balance,
       icon: PiggyBank,
       tint: "bg-[#EAF2ED] text-[#2C4C3B]",
-      clickableSpend: null,
+      spendTarget: "savings" as WalletSpendBucket,
+    },
+    {
+      key: "investments" as const,
+      label: kw.buckets.investments,
+      pct: investmentsPct,
+      balance: investmentsBalance,
+      icon: TrendingUp,
+      tint: "bg-[#EBF2F8] text-[#3B6998]",
+      spendTarget: "investments" as WalletSpendBucket,
     },
     {
       key: "spendable" as const,
@@ -1026,7 +1209,7 @@ export function KidsStewardshipWallet({
       balance: wallet.spendable_balance,
       icon: Wallet,
       tint: "bg-[#FBF0EC] text-[#C45D3E]",
-      clickableSpend: "spendable" as WalletSpendBucket,
+      spendTarget: "spendable" as WalletSpendBucket,
     },
   ];
 
@@ -1050,7 +1233,8 @@ export function KidsStewardshipWallet({
               m.profile?.full_name,
               m.profile?.email,
               activeFamily.name,
-              t.common.unknownMember
+              t.common.unknownMember,
+              householdSurnames
             );
 
             return (
@@ -1125,7 +1309,7 @@ export function KidsStewardshipWallet({
         )}
       </div>
 
-      {/* Deep Forest Green Expandable Total Wallet Balance Hero Card (matches IMG_5470.jpeg) */}
+      {/* Deep Forest Green Expandable Total Wallet Balance Hero Card */}
       <section className="overflow-hidden rounded-[20px] bg-[#2D4D3C] text-white shadow-[0_8px_24px_-8px_rgba(24,48,35,0.42)]">
         <div
           role="button"
@@ -1168,45 +1352,114 @@ export function KidsStewardshipWallet({
           </div>
         </div>
 
-        {/* Smooth Inline Expandable 4-Bucket Breakdown */}
+        {/* Smooth Inline Expandable 4-Bucket Breakdown: Giving & Offerings (3 sub-accounts) + Savings + Investments + Spendable */}
         {bucketsExpanded && (
-          <div className="animate-fade-in grid grid-cols-2 gap-2 border-t border-white/10 bg-[#FAF8F5] p-3 text-[#1A1816] sm:grid-cols-4">
-            {stewardshipBuckets.map((card) => {
-              const Icon = card.icon;
-              const canTap = card.clickableSpend !== null;
-              return (
-                <button
-                  key={card.key}
-                  type="button"
-                  disabled={!canTap}
-                  onClick={() => {
-                    if (card.clickableSpend) openSpendSheet(card.clickableSpend);
-                  }}
-                  className={`flex flex-col justify-between rounded-xl border border-black/[0.06] bg-white p-2.5 text-left transition ${
-                    canTap
-                      ? "hover:border-[#2C4C3B]/35 cursor-pointer"
-                      : "cursor-default"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-lg ${card.tint}`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="rounded-full bg-[#F3EFE8] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#524D47]">
-                      {card.pct}%
-                    </span>
+          <div className="animate-fade-in space-y-2 border-t border-white/10 bg-[#FAF8F5] p-3 text-[#1A1816]">
+            {/* 1. Giving & Offerings Card (Combined Tithing + Fast Offering + Charity + Allocate Offering button) */}
+            <div className="rounded-xl border border-black/[0.06] bg-white p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FAF4E6] text-[#9E7022]">
+                    <HandHeart className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[11.5px] font-bold text-[#524D47]">
+                      {kw.buckets.giving}
+                    </p>
+                    <p className="font-display text-lg leading-tight font-bold tracking-tight tabular-nums text-[#1A1816]">
+                      {formatCurrency(givingCombinedTotal)}
+                    </p>
                   </div>
-                  <p className="mt-1.5 truncate text-[11px] font-bold text-[#524D47]">
-                    {card.label}
-                  </p>
-                  <p className="mt-0.5 font-display text-base font-bold tracking-tight tabular-nums text-[#1A1816]">
-                    {formatCurrency(card.balance)}
-                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  id="wallet-allocate-offering-btn"
+                  onClick={() => openAllocateSheet("fast_offering")}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FAF4E6] px-2.5 py-1.5 text-[11px] font-semibold text-[#855F1C] ring-1 ring-[#D99B26]/30 transition hover:bg-[#F3E7CB] cursor-pointer"
+                >
+                  <ArrowRightLeft className="h-3 w-3" />
+                  <span>{kw.allocateOfferingBtn}</span>
                 </button>
-              );
-            })}
+              </div>
+
+              {/* 3 Giving Sub-Account Rows (tap any to record spend from that exact sub-account) */}
+              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    {
+                      key: "tithing" as WalletSpendBucket,
+                      label: kw.buckets.tithing,
+                      badge: `${wallet.tithing_pct}%`,
+                      balance: wallet.tithing_balance,
+                    },
+                    {
+                      key: "fast_offering" as WalletSpendBucket,
+                      label: kw.buckets.fast_offering,
+                      badge: "0%",
+                      balance: fastOfferingBalance,
+                    },
+                    {
+                      key: "charity" as WalletSpendBucket,
+                      label: kw.buckets.charity,
+                      badge: "0%",
+                      balance: wallet.charity_balance,
+                    },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    onClick={() => openSpendSheet(sub.key)}
+                    className="flex flex-col justify-between rounded-lg border border-black/[0.05] bg-[#FAF8F5] px-2 py-1.5 text-left transition hover:border-[#2C4C3B]/35 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate text-[10px] font-semibold text-[#6B655E]">
+                        {sub.label}
+                      </span>
+                      <span className="shrink-0 text-[9.5px] font-bold tabular-nums text-[#8A837A]">
+                        {sub.badge}
+                      </span>
+                    </div>
+                    <span className="mt-0.5 font-display text-xs font-bold tabular-nums text-[#1A1816]">
+                      {formatCurrency(sub.balance)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 2, 3, 4: Savings, Investments, Spendable */}
+            <div className="grid grid-cols-3 gap-2">
+              {otherBuckets.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.key}
+                    type="button"
+                    onClick={() => openSpendSheet(card.spendTarget)}
+                    className="flex flex-col justify-between rounded-xl border border-black/[0.06] bg-white p-2.5 text-left transition hover:border-[#2C4C3B]/35 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`flex h-6 w-6 items-center justify-center rounded-lg ${card.tint}`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="rounded-full bg-[#F3EFE8] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#524D47]">
+                        {card.pct}%
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate text-[11px] font-bold text-[#524D47]">
+                      {card.label}
+                    </p>
+                    <p className="mt-0.5 font-display text-sm font-bold tracking-tight tabular-nums text-[#1A1816] sm:text-base">
+                      {formatCurrency(card.balance)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -1253,7 +1506,7 @@ export function KidsStewardshipWallet({
         )}
       </section>
 
-      {/* Clean Banking-Grade Recent Activity Card (matches IMG_5470.jpeg) */}
+      {/* Clean Banking-Grade Recent Activity Card */}
       <section className="rounded-[20px] border border-black/[0.06] bg-white px-4 py-3.5 shadow-[0_2px_14px_-4px_rgba(26,24,22,0.06)]">
         <div className="pb-1.5">
           <h3 className="font-display text-[17px] font-bold tracking-tight text-[#1A1816]">
@@ -1268,7 +1521,7 @@ export function KidsStewardshipWallet({
         ) : (
           <ul className="divide-y divide-black/[0.07]">
             {statementRows.map((row) => {
-              const { tx, isPositive, runningAfter } = row;
+              const { tx, isPositive, isTransfer, runningAfter } = row;
               return (
                 <li key={tx.id}>
                   <button
@@ -1286,16 +1539,22 @@ export function KidsStewardshipWallet({
                           day: "numeric",
                           year: "numeric",
                         })}
+                        {" · "}
+                        {getTxBadgeLabel(tx)}
                       </p>
                     </div>
 
                     <div className="shrink-0 text-right">
                       <p
                         className={`text-[15px] font-semibold tabular-nums ${
-                          isPositive ? "text-[#2C6B47]" : "text-[#B33A3A]"
+                          isTransfer
+                            ? "text-[#855F1C]"
+                            : isPositive
+                              ? "text-[#2C6B47]"
+                              : "text-[#B33A3A]"
                         }`}
                       >
-                        {isPositive ? "+" : "−"}
+                        {isTransfer ? "⇄ " : isPositive ? "+" : "−"}
                         {formatCurrency(Number(tx.amount))}
                       </p>
                       <p className="mt-0.5 text-[12.5px] tabular-nums text-[#4A4640]">
@@ -1310,15 +1569,16 @@ export function KidsStewardshipWallet({
         )}
       </section>
 
-      {/* Full-Screen Modal 1: Add Money (Logical Top-to-Bottom Order) */}
+      {/* Full-Screen Modal 1: Add Money (Zero-Scroll Locked on Mobile) */}
       <Modal
         open={incomeOpen}
         onClose={() => setIncomeOpen(false)}
         title={kw.incomeSheetTitle}
+        compactLockScroll
       >
         <form
           onSubmit={handleConfirmIncome}
-          className="box-border w-full max-w-full min-w-0 space-y-3.5"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
           {/* 1. Source */}
           <div className="min-w-0">
@@ -1402,18 +1662,19 @@ export function KidsStewardshipWallet({
             </div>
           </div>
 
-          {/* 4. Live Auto 4-Bucket Split Preview */}
-          <div className="rounded-xl border border-[#C6DAD0] bg-[#EAF2ED] px-3 py-2.5 text-center">
-            <p className="text-[10px] font-bold tracking-[0.08em] text-[#1F3A2C] uppercase">
+          {/* 4. Live Auto 4-Bucket Split Preview (Tithing, Savings, Investments, Spendable) */}
+          <div className="rounded-xl border border-[#C6DAD0] bg-[#EAF2ED] px-3 py-2 text-center">
+            <p className="text-[10px] font-bold tracking-[0.06em] text-[#1F3A2C] uppercase">
               {kw.liveSplitLabel}
             </p>
             <p className="mt-1 text-xs font-semibold tabular-nums text-[#1A1816]">
               +{formatCurrency(liveIncomeSplit.tithing)}{" "}
               {kw.shortBuckets.tithe} · +
-              {formatCurrency(liveIncomeSplit.charity)}{" "}
-              {kw.shortBuckets.charity} · +
-              {formatCurrency(liveIncomeSplit.savings)} {kw.shortBuckets.save} ·
-              +{formatCurrency(liveIncomeSplit.spendable)}{" "}
+              {formatCurrency(liveIncomeSplit.savings)}{" "}
+              {kw.shortBuckets.save} · +
+              {formatCurrency(liveIncomeSplit.investments)}{" "}
+              {kw.shortBuckets.invest} · +
+              {formatCurrency(liveIncomeSplit.spendable)}{" "}
               {kw.shortBuckets.spend}
             </p>
           </div>
@@ -1435,45 +1696,41 @@ export function KidsStewardshipWallet({
         </form>
       </Modal>
 
-      {/* Full-Screen Modal 2: Record Spend (Logical Top-to-Bottom Order) */}
+      {/* Full-Screen Modal 2: Record Spend (6 Exact Sub-Accounts, Zero-Scroll Locked) */}
       <Modal
         open={spendOpen}
         onClose={() => setSpendOpen(false)}
         title={kw.spendSheetTitle}
+        compactLockScroll
       >
         <form
           onSubmit={handleConfirmSpend}
-          className="box-border w-full max-w-full min-w-0 space-y-3.5"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
-          {/* 1. Pay From Bucket */}
+          {/* 1. Pay From Sub-Account (6 exact sub-accounts in a compact 3x2 grid) */}
           <div className="min-w-0">
             <span className="mb-1 block text-xs font-semibold text-[#524D47]">
               {kw.spendFromLabel}
             </span>
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#EFECE6] p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#EFECE6] p-1">
               {SPEND_BUCKETS.map((bucket) => {
                 const selected = spendBucket === bucket;
-                const bal =
-                  bucket === "spendable"
-                    ? wallet.spendable_balance
-                    : bucket === "tithing"
-                      ? wallet.tithing_balance
-                      : wallet.charity_balance;
+                const bal = getSubAccountBalance(wallet, bucket);
                 return (
                   <button
                     key={bucket}
                     type="button"
                     onClick={() => setSpendBucket(bucket)}
-                    className={`flex flex-col items-center rounded-lg px-2 py-2 text-center transition cursor-pointer ${
+                    className={`flex flex-col items-center rounded-lg px-1.5 py-1.5 text-center transition cursor-pointer ${
                       selected
                         ? "bg-white text-[#2C4C3B] shadow-xs"
                         : "text-[#6B655E]"
                     }`}
                   >
-                    <span className="text-xs font-semibold">
+                    <span className="w-full truncate text-[11px] font-semibold">
                       {kw.spendBucketOptions[bucket]}
                     </span>
-                    <span className="text-[10px] font-bold tabular-nums opacity-80">
+                    <span className="text-[10px] font-bold tabular-nums opacity-85">
                       {formatCurrency(bal)}
                     </span>
                   </button>
@@ -1550,6 +1807,129 @@ export function KidsStewardshipWallet({
               </>
             ) : (
               <span>{kw.confirmSpendBtn}</span>
+            )}
+          </button>
+        </form>
+      </Modal>
+
+      {/* Full-Screen Modal 2b: Allocate Voluntary Offering (Spendable -> Fast Offering | Charity) */}
+      <Modal
+        open={allocateOpen}
+        onClose={() => setAllocateOpen(false)}
+        title={kw.allocateOfferingTitle}
+        compactLockScroll
+      >
+        <form
+          onSubmit={handleConfirmAllocate}
+          className="box-border w-full max-w-full min-w-0 space-y-3"
+        >
+          {/* 1. Destination Offering Sub-Account */}
+          <div className="min-w-0">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#524D47]">
+                {kw.allocateTargetLabel}
+              </span>
+              <span className="text-[11px] font-semibold tabular-nums text-[#2C4C3B]">
+                {kw.spendableSubtitle(formatCurrency(wallet.spendable_balance))}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFECE6] p-1">
+              {OFFERING_TARGETS.map((target) => {
+                const selected = allocateTarget === target;
+                const bal =
+                  target === "fast_offering"
+                    ? fastOfferingBalance
+                    : wallet.charity_balance;
+                return (
+                  <button
+                    key={target}
+                    type="button"
+                    onClick={() => setAllocateTarget(target)}
+                    className={`flex flex-col items-center rounded-lg px-2 py-2 text-center transition cursor-pointer ${
+                      selected
+                        ? "bg-white text-[#2C4C3B] shadow-xs"
+                        : "text-[#6B655E]"
+                    }`}
+                  >
+                    <span className="text-xs font-semibold">
+                      {kw.offeringTargetOptions[target]}
+                    </span>
+                    <span className="text-[10px] font-bold tabular-nums opacity-85">
+                      {formatCurrency(bal)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Amount */}
+          <div className="min-w-0">
+            <label
+              htmlFor="wallet-allocate-amount"
+              className="mb-1 block text-xs font-semibold text-[#524D47]"
+            >
+              {kw.amountLabel}
+            </label>
+            <input
+              id="wallet-allocate-amount"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              required
+              value={allocateAmount}
+              onChange={(e) => setAllocateAmount(e.target.value)}
+              placeholder="0.00"
+              className="input-base font-display text-lg font-bold tabular-nums"
+            />
+          </div>
+
+          {/* 3. Note + Date */}
+          <div className="min-w-0">
+            <label
+              htmlFor="wallet-allocate-note"
+              className="mb-1 block text-xs font-semibold text-[#524D47]"
+            >
+              {kw.itemAndDateLabel}
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="wallet-allocate-note"
+                type="text"
+                value={allocateNote}
+                onChange={(e) => setAllocateNote(e.target.value)}
+                placeholder={kw.allocateNotePlaceholder}
+                className="input-base flex-1"
+              />
+              <label className="relative inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-black/[0.12] bg-white px-2.5 py-2.5 text-xs font-semibold text-[#1A1816] hover:bg-[#F3EFE8]">
+                <Calendar className="h-3.5 w-3.5 text-[#2C4C3B]" />
+                <span>{formatDatePill(allocateDate)}</span>
+                <input
+                  type="date"
+                  value={allocateDate}
+                  onChange={(e) =>
+                    setAllocateDate(e.target.value || todayLocalDateInput())
+                  }
+                  aria-label="Allocation date"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingAllocate}
+            className="btn-primary w-full py-3"
+          >
+            {savingAllocate ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>{t.common.saving}</span>
+              </>
+            ) : (
+              <span>{kw.allocateConfirmBtn}</span>
             )}
           </button>
         </form>
@@ -1748,27 +2128,6 @@ export function KidsStewardshipWallet({
 
               <div className="min-w-0">
                 <label
-                  htmlFor="wallet-pct-charity"
-                  className="mb-1 block text-xs font-semibold text-[#524D47]"
-                >
-                  {kw.shortBuckets.charity} (%)
-                </label>
-                <input
-                  id="wallet-pct-charity"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={100}
-                  step="1"
-                  required
-                  value={charityPctDraft}
-                  onChange={(e) => setCharityPctDraft(e.target.value)}
-                  className="input-base tabular-nums"
-                />
-              </div>
-
-              <div className="min-w-0">
-                <label
                   htmlFor="wallet-pct-savings"
                   className="mb-1 block text-xs font-semibold text-[#524D47]"
                 >
@@ -1784,6 +2143,27 @@ export function KidsStewardshipWallet({
                   required
                   value={savingsPctDraft}
                   onChange={(e) => setSavingsPctDraft(e.target.value)}
+                  className="input-base tabular-nums"
+                />
+              </div>
+
+              <div className="min-w-0">
+                <label
+                  htmlFor="wallet-pct-investments"
+                  className="mb-1 block text-xs font-semibold text-[#524D47]"
+                >
+                  {kw.buckets.investments} (%)
+                </label>
+                <input
+                  id="wallet-pct-investments"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={100}
+                  step="1"
+                  required
+                  value={investmentsPctDraft}
+                  onChange={(e) => setInvestmentsPctDraft(e.target.value)}
                   className="input-base tabular-nums"
                 />
               </div>
@@ -1809,6 +2189,11 @@ export function KidsStewardshipWallet({
                 />
               </div>
             </div>
+
+            <p className="rounded-lg bg-[#FAF8F5] px-2.5 py-1.5 text-[11px] font-medium text-[#6B655E]">
+              {kw.buckets.fast_offering} &amp; {kw.buckets.charity}:{" "}
+              {kw.voluntaryHint}
+            </p>
           </div>
 
           {/* Per-Wallet Mini-Loan Rate & Installment Period */}
@@ -1899,12 +2284,18 @@ export function KidsStewardshipWallet({
               </span>
               <p
                 className={`mt-2 font-display text-3xl font-bold tabular-nums ${
-                  selectedTxRow.isPositive
-                    ? "text-[#2C4C3B]"
-                    : "text-[#B33A3A]"
+                  selectedTxRow.isTransfer
+                    ? "text-[#855F1C]"
+                    : selectedTxRow.isPositive
+                      ? "text-[#2C4C3B]"
+                      : "text-[#B33A3A]"
                 }`}
               >
-                {selectedTxRow.isPositive ? "+" : "-"}
+                {selectedTxRow.isTransfer
+                  ? "⇄ "
+                  : selectedTxRow.isPositive
+                    ? "+"
+                    : "−"}
                 {formatCurrency(Number(selectedTxRow.tx.amount))}
               </p>
               <p className="mt-1 text-sm font-semibold text-[#1A1816]">
@@ -1940,7 +2331,7 @@ export function KidsStewardshipWallet({
               </div>
             </div>
 
-            {/* 4-Bucket Breakdown Applied */}
+            {/* 6-Sub-Account Breakdown Applied */}
             <div className="rounded-2xl border border-black/[0.07] bg-white p-3.5">
               <p className="text-[10.5px] font-bold tracking-[0.08em] text-[#78726A] uppercase">
                 {kw.receiptBreakdownTitle}
@@ -1953,12 +2344,20 @@ export function KidsStewardshipWallet({
                       val: selectedTxRow.deltas.tithing,
                     },
                     {
-                      label: kw.shortBuckets.charity,
+                      label: kw.buckets.fast_offering,
+                      val: selectedTxRow.deltas.fast_offering,
+                    },
+                    {
+                      label: kw.buckets.charity,
                       val: selectedTxRow.deltas.charity,
                     },
                     {
                       label: kw.buckets.savings,
                       val: selectedTxRow.deltas.savings,
+                    },
+                    {
+                      label: kw.buckets.investments,
+                      val: selectedTxRow.deltas.investments,
                     },
                     {
                       label: kw.buckets.spendable,
@@ -1968,11 +2367,11 @@ export function KidsStewardshipWallet({
                 ).map((item) => (
                   <div
                     key={item.label}
-                    className="flex items-center justify-between rounded-xl bg-[#FAF8F5] px-2.5 py-2"
+                    className="flex items-center justify-between gap-1 rounded-xl bg-[#FAF8F5] px-2.5 py-2"
                   >
-                    <span className="text-[#524D47]">{item.label}</span>
+                    <span className="truncate text-[#524D47]">{item.label}</span>
                     <strong
-                      className={`tabular-nums ${
+                      className={`shrink-0 tabular-nums ${
                         item.val > 0
                           ? "text-[#2C4C3B]"
                           : item.val < 0

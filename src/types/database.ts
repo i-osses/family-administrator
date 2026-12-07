@@ -367,24 +367,32 @@ export interface PersonalHabit {
 export type WalletTransactionType =
   | "income"
   | "spend"
+  | "transfer"
   | "loan_disbursement"
   | "loan_payment";
 
 export type WalletBucket =
   | "spendable"
   | "tithing"
+  | "fast_offering"
   | "charity"
   | "savings"
+  | "investments"
   | "auto_split";
 
-export type WalletSpendBucket = "spendable" | "tithing" | "charity";
+export type WalletSpendBucket =
+  | "spendable"
+  | "tithing"
+  | "fast_offering"
+  | "charity"
+  | "savings"
+  | "investments";
+
+export type WalletOfferingTarget = "fast_offering" | "charity";
 
 export type WalletIncomeSource = "allowance" | "chores" | "gift" | "other";
 
-export type WalletSourceOrBucket =
-  | WalletSpendBucket
-  | "savings"
-  | WalletIncomeSource;
+export type WalletSourceOrBucket = WalletSpendBucket | WalletIncomeSource;
 
 export type MiniLoanStatus = "pending" | "active" | "paid" | "declined";
 
@@ -397,12 +405,15 @@ export interface KidWallet {
   household_id: string;
   child_user_id: string;
   tithing_balance: number;
+  fast_offering_balance?: number;
   charity_balance: number;
   savings_balance: number;
+  investments_balance?: number;
   spendable_balance: number;
   tithing_pct: number;
   charity_pct: number;
   savings_pct: number;
+  investments_pct?: number;
   spendable_pct: number;
   loan_interest_rate?: number;
   loan_period_type?: LoanPeriodType;
@@ -421,8 +432,10 @@ export interface WalletTransaction {
   item_description: string;
   transaction_date: string;
   tithing_delta?: number;
+  fast_offering_delta?: number;
   charity_delta?: number;
   savings_delta?: number;
+  investments_delta?: number;
   spendable_delta?: number;
   balance_before?: number | null;
   balance_after?: number | null;

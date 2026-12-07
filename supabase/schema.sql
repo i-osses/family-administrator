@@ -1929,3 +1929,125 @@ BEGIN
       AND savings_pct >= 0 AND savings_pct <= 100
     );
 END $$;
+
+
+-- ============================================================================
+-- WALLET 4 MAIN BUCKETS + GIVING & OFFERINGS SUB-ACCOUNTS (SAFE ADDITIVE)
+-- ============================================================================
+
+ALTER TABLE public.kid_wallets
+  ADD COLUMN IF NOT EXISTS investments_balance numeric(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS investments_pct numeric(5, 2) NOT NULL DEFAULT 10,
+  ADD COLUMN IF NOT EXISTS fast_offering_balance numeric(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS charity_balance numeric(12, 2) NOT NULL DEFAULT 0;
+
+ALTER TABLE public.wallet_transactions
+  ADD COLUMN IF NOT EXISTS fast_offering_delta numeric(12, 2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS investments_delta numeric(12, 2) NOT NULL DEFAULT 0;
+
+DO $$
+DECLARE
+  v_constraint text;
+BEGIN
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.kid_wallets'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%spendable_pct%'
+      AND pg_get_constraintdef(oid) ILIKE '%+%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.kid_wallets DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  UPDATE public.kid_wallets
+  SET investments_pct = charity_pct, charity_pct = 0
+  WHERE charity_pct > 0;
+
+  UPDATE public.kid_wallets
+  SET spendable_pct = GREATEST(0, 100 - (tithing_pct + savings_pct + investments_pct))
+  WHERE (tithing_pct + savings_pct + investments_pct + spendable_pct) <> 100;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'kid_wallets_investments_pct_check'
+  ) THEN
+    ALTER TABLE public.kid_wallets
+      ADD CONSTRAINT kid_wallets_investments_pct_check
+      CHECK (investments_pct >= 0 AND investments_pct <= 100);
+  END IF;
+
+  ALTER TABLE public.kid_wallets
+    ADD CONSTRAINT kid_wallets_auto_split_sum_check
+    CHECK (
+      tithing_pct >= 0
+      AND savings_pct >= 0
+      AND investments_pct >= 0
+      AND spendable_pct >= 0
+      AND (tithing_pct + savings_pct + investments_pct + spendable_pct) = 100
+    );
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.wallet_transactions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%loan_disbursement%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.wallet_transactions DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.wallet_transactions
+    ADD CONSTRAINT wallet_transactions_type_check
+    CHECK (type IN ('income', 'spend', 'transfer', 'loan_disbursement', 'loan_payment'));
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.wallet_transactions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%auto_split%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.wallet_transactions DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.wallet_transactions
+    ADD CONSTRAINT wallet_transactions_bucket_check
+    CHECK (
+      bucket IN (
+        'spendable',
+        'tithing',
+        'fast_offering',
+        'charity',
+        'savings',
+        'investments',
+        'auto_split'
+      )
+    );
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.wallet_transactions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%source_or_bucket%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.wallet_transactions DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.wallet_transactions
+    ADD CONSTRAINT wallet_transactions_source_or_bucket_check
+    CHECK (
+      source_or_bucket IN (
+        'spendable',
+        'tithing',
+        'fast_offering',
+        'charity',
+        'savings',
+        'investments',
+        'allowance',
+        'chores',
+        'gift',
+        'other'
+      )
+    );
+END $$;

@@ -3,6 +3,7 @@ import type {
   LoanInstallmentOption,
   LoanPeriodType,
   WalletIncomeSource,
+  WalletOfferingTarget,
   WalletSpendBucket,
 } from "@/types/database";
 
@@ -29,17 +30,30 @@ export interface KidsWalletDictionary {
   pendingLoanBadge: (item: string, amount: string) => string;
   payInstallmentBtn: string;
   buckets: {
+    giving: string;
     tithing: string;
+    fast_offering: string;
     charity: string;
     savings: string;
+    investments: string;
     spendable: string;
   };
   shortBuckets: {
     tithe: string;
+    fastOffering: string;
     charity: string;
     save: string;
+    invest: string;
     spend: string;
   };
+  allocateOfferingBtn: string;
+  allocateOfferingTitle: string;
+  allocateTargetLabel: string;
+  allocateNotePlaceholder: string;
+  allocateConfirmBtn: string;
+  allocateSavedToast: string;
+  offeringTargetOptions: Record<WalletOfferingTarget, string>;
+  voluntaryHint: string;
   recentActivityTitle: string;
   noTransactionsYet: string;
   runningBalancePrefix: string;
@@ -50,7 +64,11 @@ export interface KidsWalletDictionary {
     other: string;
     spend: string;
     tithingPaid: string;
+    fastOfferingPaid: string;
     charityPaid: string;
+    savingsPaid: string;
+    investmentsPaid: string;
+    offeringAllocated: string;
     loanFunded: string;
     loanPayment: string;
   };
@@ -162,17 +180,33 @@ const en: KidsWalletDictionary = {
     `Loan request pending: ${item} (${amount})`,
   payInstallmentBtn: "Pay due",
   buckets: {
+    giving: "Giving & Offerings",
     tithing: "Tithing",
-    charity: "Charity & Offerings",
+    fast_offering: "Fast Offering",
+    charity: "Charity",
     savings: "Savings",
+    investments: "Investments",
     spendable: "Spendable",
   },
   shortBuckets: {
     tithe: "Tithe",
+    fastOffering: "Fast Off.",
     charity: "Charity",
     save: "Save",
+    invest: "Invest",
     spend: "Spend",
   },
+  allocateOfferingBtn: "Allocate Offering",
+  allocateOfferingTitle: "Allocate Offering",
+  allocateTargetLabel: "Transfer from Spendable to",
+  allocateNotePlaceholder: "e.g., Monthly Fast Offering, Food bank...",
+  allocateConfirmBtn: "Confirm Transfer",
+  allocateSavedToast: "Offering allocated from Spendable.",
+  offeringTargetOptions: {
+    fast_offering: "Fast Offering",
+    charity: "Charity",
+  },
+  voluntaryHint: "Voluntary (0% auto from income)",
   recentActivityTitle: "Recent Activity",
   noTransactionsYet: "No transactions yet. Tap + Money to record your first deposit.",
   runningBalancePrefix: "Balance",
@@ -183,7 +217,11 @@ const en: KidsWalletDictionary = {
     other: "Other",
     spend: "Spend",
     tithingPaid: "Tithing Paid",
+    fastOfferingPaid: "Fast Offering Paid",
     charityPaid: "Charity Paid",
+    savingsPaid: "Savings Used",
+    investmentsPaid: "Investments Used",
+    offeringAllocated: "Offering Allocated",
     loanFunded: "Loan Funded",
     loanPayment: "Loan Payment",
   },
@@ -198,7 +236,7 @@ const en: KidsWalletDictionary = {
   receiptUpdatedToast: "Transaction updated.",
   receiptDeletedToast: "Transaction deleted and balance restored.",
   settingsSheetTitle: "Wallet Rates & Allocation",
-  settingsAllocationsHeading: "Income Split Allocation (Total must equal 100%)",
+  settingsAllocationsHeading: "Automatic Income Split (Total must equal 100%)",
   settingsTotalSum: "Total",
   settingsSumMustEqual100: "Allocation percentages must add up to exactly 100%.",
   settingsLoanHeading: "Bank of Mom & Dad Loan Terms",
@@ -211,7 +249,7 @@ const en: KidsWalletDictionary = {
   },
   periodShortSuffix: {
     weekly: "/wk",
-    biweekly: "/2 wks",
+    biweekly: "/2wk",
     monthly: "/mo",
   },
   periodPlural: {
@@ -219,89 +257,92 @@ const en: KidsWalletDictionary = {
     biweekly: "bi-weeks",
     monthly: "months",
   },
-  settingsSavedToast: "Wallet rates and percentages saved.",
+  settingsSavedToast: "Wallet rates & allocation saved.",
   spendSheetTitle: "Record Spend",
   spendFromLabel: "Pay From",
   amountLabel: "Amount",
-  itemAndDateLabel: "Item Description & Date",
-  spendItemPlaceholder: "What did you buy or pay?",
+  itemAndDateLabel: "Item & Date",
+  spendItemPlaceholder: "e.g., Lego set, Tithing slip, Groceries...",
   confirmSpendBtn: "Confirm Spend",
   spendBucketOptions: {
     spendable: "Spendable",
     tithing: "Tithing",
+    fast_offering: "Fast Offering",
     charity: "Charity",
+    savings: "Savings",
+    investments: "Investments",
   },
   incomeSheetTitle: "Add Money",
-  incomeSourceLabel: "Income Source",
-  incomeItemPlaceholder: "What was this for?",
+  incomeSourceLabel: "Source",
+  incomeItemPlaceholder: "e.g., Paycheck, Weekly allowance, Mowing lawn...",
   incomeSourceOptions: {
     allowance: "Allowance",
     chores: "Chores",
     gift: "Gift",
     other: "Other",
   },
-  liveSplitLabel: "Auto 4-Bucket Split",
-  confirmIncomeBtn: "Confirm Income",
+  liveSplitLabel: "Automatic Split (Fast Offering & Charity are voluntary)",
+  confirmIncomeBtn: "Add Money",
   todayPill: "Today",
   loanSheetTitle: "Bank of Mom & Dad",
-  loanItemLabel: "Item Name",
-  loanItemPlaceholder: "e.g., Soccer cleats or Lego set",
-  loanAmountLabel: "Amount Needed",
-  loanTermLabel: "Installments",
+  loanItemLabel: "What are you buying?",
+  loanItemPlaceholder: "e.g., Bike, Skateboard, Video game...",
+  loanAmountLabel: "Amount needed",
+  loanTermLabel: "Repayment plan",
   termShort: (n, period) =>
     period === "monthly"
       ? `${n} mo`
       : period === "biweekly"
         ? `${n}×2w`
         : `${n} wks`,
-  realityCheckTitle: "Bank Reality Check",
+  realityCheckTitle: "Borrow Now vs. Save First",
   borrowNowLabel: "Borrow Now",
   borrowNowLine: (payment, suffix, count, unitPlural, total, extra) =>
-    `${payment}${suffix} for ${count} ${unitPlural} (${total} — ${extra} extra lost to interest)`,
-  saveFirstLabel: "Save First Alternative",
+    `Pay ${payment}${suffix} for ${count} ${unitPlural} · Total ${total} (+${extra} extra)`,
+  saveFirstLabel: "Save First (0% interest)",
   saveFirstLine: (payment, suffix, count, unitPlural, principal, kept) =>
-    `${payment}${suffix} for ${count} ${unitPlural} (${principal} total — you keep ${kept}!)`,
-  submitLoanBtn: "Send Loan Request",
-  insufficientBucketToast: "Not enough balance in this bucket.",
+    `Save ${payment}${suffix} for ${count} ${unitPlural} · Pay ${principal} (save ${kept}!)`,
+  submitLoanBtn: "Request Loan Approval",
+  insufficientBucketToast: "Not enough balance in that bucket.",
   spendSavedToast: "Spend recorded.",
-  incomeSavedToast: "Income split across your 4 buckets!",
-  loanRequestedToast: "Loan request sent to Mom & Dad!",
-  loanApprovedToast: "Loan approved and credited to Spendable.",
+  incomeSavedToast: "Money added and split across your buckets!",
+  loanRequestedToast: "Loan request sent for approval.",
+  loanApprovedToast: "Loan approved and funded to Spendable!",
   loanDeclinedToast: "Loan request declined.",
-  loanPaymentToast: "Loan installment payment recorded.",
+  loanPaymentToast: "Loan installment recorded.",
   admin: {
     householdModulesTitle: "Household Modules",
     kidsWalletToggleTitle: "Kids' Stewardship Wallet & Mini-Loans",
     kidsWalletToggleDesc:
-      "Enable child wallet switching, stewardship splits, and Bank of Mom & Dad mini-loans.",
-    interestRateLabel: "Default Loan Interest Rate",
-    interestRateHint: "Per installment period",
-    perWeekSuffix: "/period",
+      "Manage children's wallets from My Space and review Bank of Mom & Dad mini-loan requests.",
+    interestRateLabel: "Default Mini-Loan Interest Rate",
+    interestRateHint: "Default rate per installment period for new wallets.",
+    perWeekSuffix: "% / period",
     pendingLoansTitle: "Pending Loan Requests",
-    noPendingLoans: "No pending loan requests.",
-    approveBtn: "Approve",
+    noPendingLoans: "No pending loan requests right now.",
+    approveBtn: "Approve & Fund",
     declineBtn: "Decline",
-    childWalletsTitle: "Household Wallets",
+    childWalletsTitle: "Member Wallets",
     noWalletsYet: "No wallets initialized yet.",
-    initWalletBtn: "Create Wallet",
+    initWalletBtn: "Initialize Wallet",
     activeLoanLabel: (remaining, total, payment) =>
-      `Active loan: ${remaining}/${total} left (${payment})`,
-    collectPaymentBtn: "Deduct",
-    parentHubBannerTitle: "Pending Loan Approvals",
-    parentHubBannerSub: "Bank of Mom & Dad",
+      `Active loan · ${remaining}/${total} left (${payment}/period)`,
+    collectPaymentBtn: "Collect Due",
+    parentHubBannerTitle: "Bank of Mom & Dad",
+    parentHubBannerSub: "Pending loan approval",
   },
 };
 
 const es: KidsWalletDictionary = {
-  tabLabel: "Billetera",
-  walletPossessive: (name) => `Billetera de ${name}`,
-  myWalletFallback: "Billetera de Mayordomía",
+  tabLabel: "Cartera",
+  walletPossessive: (name) => `Cartera de ${name}`,
+  myWalletFallback: "Cartera de Mayordomía",
   mePill: "Yo",
   addMoneyBtn: "+ Dinero",
   spendBtn: "− Gasto",
   requestLoanBtn: "Préstamo",
   settingsBtn: "Tasas y Reparto",
-  totalWalletBalanceLabel: "Saldo Total de Billetera",
+  totalWalletBalanceLabel: "Saldo Total de Cartera",
   spendableSubtitle: (amount) => `Disponible: ${amount}`,
   tapToViewBuckets: "Toca para ver las 4 cubetas",
   hideBuckets: "Ocultar 4 cubetas",
@@ -312,17 +353,33 @@ const es: KidsWalletDictionary = {
     `Préstamo pendiente: ${item} (${amount})`,
   payInstallmentBtn: "Pagar cuota",
   buckets: {
+    giving: "Diezmo y Ofrendas",
     tithing: "Diezmo",
-    charity: "Ofrendas y Caridad",
+    fast_offering: "Ofrenda de Ayuno",
+    charity: "Caridad",
     savings: "Ahorros",
+    investments: "Inversiones",
     spendable: "Disponible",
   },
   shortBuckets: {
     tithe: "Diezmo",
+    fastOffering: "Ayuno",
     charity: "Caridad",
     save: "Ahorro",
+    invest: "Invers.",
     spend: "Gasto",
   },
+  allocateOfferingBtn: "Asignar Ofrenda",
+  allocateOfferingTitle: "Asignar Ofrenda",
+  allocateTargetLabel: "Transferir desde Disponible a",
+  allocateNotePlaceholder: "ej., Ofrenda de ayuno mensual, Donación...",
+  allocateConfirmBtn: "Confirmar Transferencia",
+  allocateSavedToast: "Ofrenda asignada desde Disponible.",
+  offeringTargetOptions: {
+    fast_offering: "Ofrenda de Ayuno",
+    charity: "Caridad",
+  },
+  voluntaryHint: "Voluntario (0% automático del ingreso)",
   recentActivityTitle: "Actividad Reciente",
   noTransactionsYet: "Sin movimientos aún. Toca + Dinero para registrar un ingreso.",
   runningBalancePrefix: "Saldo",
@@ -333,7 +390,11 @@ const es: KidsWalletDictionary = {
     other: "Otro",
     spend: "Gasto",
     tithingPaid: "Diezmo Pagado",
-    charityPaid: "Ofrenda Pagada",
+    fastOfferingPaid: "Ofrenda de Ayuno",
+    charityPaid: "Caridad Pagada",
+    savingsPaid: "Retiro de Ahorro",
+    investmentsPaid: "Inversión Usada",
+    offeringAllocated: "Ofrenda Asignada",
     loanFunded: "Préstamo Recibido",
     loanPayment: "Pago de Préstamo",
   },
@@ -348,12 +409,12 @@ const es: KidsWalletDictionary = {
   receiptUpdatedToast: "Movimiento actualizado.",
   receiptDeletedToast: "Movimiento eliminado y saldo restaurado.",
   settingsSheetTitle: "Tasas y Porcentajes",
-  settingsAllocationsHeading: "Reparto de Ingresos (Debe sumar 100%)",
+  settingsAllocationsHeading: "Reparto Automático de Ingresos (Debe sumar 100%)",
   settingsTotalSum: "Total",
   settingsSumMustEqual100: "Los porcentajes deben sumar exactamente 100%.",
   settingsLoanHeading: "Condiciones del Banco de Mamá y Papá",
   settingsInterestRateLabel: "Tasa de Interés del Préstamo (%)",
-  settingsPeriodLabel: "Frecuencia de Cuotas",
+  settingsPeriodLabel: "Frecuencia de Pago",
   periodOptions: {
     weekly: "Semanal",
     biweekly: "Quincenal",
@@ -361,7 +422,7 @@ const es: KidsWalletDictionary = {
   },
   periodShortSuffix: {
     weekly: "/sem",
-    biweekly: "/2 sem",
+    biweekly: "/2sem",
     monthly: "/mes",
   },
   periodPlural: {
@@ -369,76 +430,79 @@ const es: KidsWalletDictionary = {
     biweekly: "quincenas",
     monthly: "meses",
   },
-  settingsSavedToast: "Porcentajes y tasas guardados.",
+  settingsSavedToast: "Tasas y porcentajes guardados.",
   spendSheetTitle: "Registrar Gasto",
   spendFromLabel: "Pagar Desde",
   amountLabel: "Monto",
   itemAndDateLabel: "Concepto y Fecha",
-  spendItemPlaceholder: "¿Qué compraste o pagaste?",
+  spendItemPlaceholder: "ej., Lego, Boleta de diezmo, Compras...",
   confirmSpendBtn: "Confirmar Gasto",
   spendBucketOptions: {
     spendable: "Disponible",
     tithing: "Diezmo",
+    fast_offering: "Ofrenda de Ayuno",
     charity: "Caridad",
+    savings: "Ahorros",
+    investments: "Inversiones",
   },
   incomeSheetTitle: "Agregar Dinero",
-  incomeSourceLabel: "Fuente de Ingreso",
-  incomeItemPlaceholder: "¿Por qué fue este ingreso?",
+  incomeSourceLabel: "Origen",
+  incomeItemPlaceholder: "ej., Sueldo, Mesada semanal, Cortar el césped...",
   incomeSourceOptions: {
     allowance: "Mesada",
     chores: "Tareas",
     gift: "Regalo",
     other: "Otro",
   },
-  liveSplitLabel: "Reparto Automático (4 Cubetas)",
-  confirmIncomeBtn: "Confirmar Ingreso",
+  liveSplitLabel: "Reparto Automático (Ayuno y Caridad son voluntarios)",
+  confirmIncomeBtn: "Agregar Dinero",
   todayPill: "Hoy",
   loanSheetTitle: "Banco de Mamá y Papá",
-  loanItemLabel: "Artículo",
-  loanItemPlaceholder: "ej., Zapatos de fútbol o set de Lego",
-  loanAmountLabel: "Monto Necesario",
-  loanTermLabel: "Cuotas",
+  loanItemLabel: "¿Qué quieres comprar?",
+  loanItemPlaceholder: "ej., Bicicleta, Patineta, Videojuego...",
+  loanAmountLabel: "Monto necesario",
+  loanTermLabel: "Plan de pagos",
   termShort: (n, period) =>
     period === "monthly"
       ? `${n} mes`
       : period === "biweekly"
         ? `${n}×2s`
         : `${n} sem`,
-  realityCheckTitle: "Chequeo de Realidad del Banco",
-  borrowNowLabel: "Pedir Prestado Ahora",
+  realityCheckTitle: "Pedir Prestado vs. Ahorrar Primero",
+  borrowNowLabel: "Pedir Ahora",
   borrowNowLine: (payment, suffix, count, unitPlural, total, extra) =>
-    `${payment}${suffix} por ${count} ${unitPlural} (${total} — ${extra} extra en interés)`,
-  saveFirstLabel: "Alternativa: Ahorrar Primero",
+    `Paga ${payment}${suffix} por ${count} ${unitPlural} · Total ${total} (+${extra} extra)`,
+  saveFirstLabel: "Ahorrar Primero (0% interés)",
   saveFirstLine: (payment, suffix, count, unitPlural, principal, kept) =>
-    `${payment}${suffix} por ${count} ${unitPlural} (${principal} total — ¡te quedas con ${kept}!)`,
-  submitLoanBtn: "Enviar Solicitud",
-  insufficientBucketToast: "No hay saldo suficiente en esta cubeta.",
+    `Ahorra ${payment}${suffix} por ${count} ${unitPlural} · Pagas ${principal} (¡ahorras ${kept}!)`,
+  submitLoanBtn: "Solicitar Aprobación",
+  insufficientBucketToast: "Saldo insuficiente en esa cubeta.",
   spendSavedToast: "Gasto registrado.",
-  incomeSavedToast: "¡Ingreso repartido en tus 4 cubetas!",
-  loanRequestedToast: "¡Solicitud enviada a Mamá y Papá!",
-  loanApprovedToast: "Préstamo aprobado y acreditado a Disponible.",
+  incomeSavedToast: "¡Dinero agregado y dividido en tus cubetas!",
+  loanRequestedToast: "Solicitud de préstamo enviada.",
+  loanApprovedToast: "¡Préstamo aprobado y depositado en Disponible!",
   loanDeclinedToast: "Solicitud de préstamo rechazada.",
   loanPaymentToast: "Cuota del préstamo registrada.",
   admin: {
     householdModulesTitle: "Módulos del Hogar",
-    kidsWalletToggleTitle: "Billetera de Mayordomía y Mini-Préstamos",
+    kidsWalletToggleTitle: "Cartera de Mayordomía y Mini-Préstamos",
     kidsWalletToggleDesc:
-      "Activa el selector de billeteras para hijos y mini-préstamos del Banco de Mamá y Papá.",
+      "Administra carteras infantiles desde Mi Espacio y aprueba solicitudes del Banco de Mamá y Papá.",
     interestRateLabel: "Tasa de Interés Predeterminada",
-    interestRateHint: "Por período de cuota",
-    perWeekSuffix: "/cuota",
+    interestRateHint: "Tasa predeterminada por período para nuevas carteras.",
+    perWeekSuffix: "% / período",
     pendingLoansTitle: "Solicitudes Pendientes",
-    noPendingLoans: "Sin solicitudes pendientes.",
-    approveBtn: "Aprobar",
+    noPendingLoans: "Sin solicitudes de préstamo pendientes.",
+    approveBtn: "Aprobar y Depositar",
     declineBtn: "Rechazar",
-    childWalletsTitle: "Billeteras del Hogar",
-    noWalletsYet: "Aún no hay billeteras creadas.",
-    initWalletBtn: "Crear Billetera",
+    childWalletsTitle: "Carteras Familiares",
+    noWalletsYet: "Aún no hay carteras inicializadas.",
+    initWalletBtn: "Inicializar Cartera",
     activeLoanLabel: (remaining, total, payment) =>
-      `Préstamo activo: ${remaining}/${total} rest. (${payment})`,
-    collectPaymentBtn: "Cobrar",
-    parentHubBannerTitle: "Aprobaciones de Préstamo",
-    parentHubBannerSub: "Banco de Mamá y Papá",
+      `Préstamo activo · ${remaining}/${total} rest. (${payment}/período)`,
+    collectPaymentBtn: "Cobrar Cuota",
+    parentHubBannerTitle: "Banco de Mamá y Papá",
+    parentHubBannerSub: "Solicitud de préstamo pendiente",
   },
 };
 

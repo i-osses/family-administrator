@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
@@ -11,6 +11,8 @@ interface ModalProps {
   subtitle?: string;
   children: React.ReactNode;
   maxWidthClass?: string;
+  /** Lock mobile body overflow & touchmove for compact zero-scroll forms */
+  compactLockScroll?: boolean;
 }
 
 export function Modal({
@@ -20,8 +22,12 @@ export function Modal({
   subtitle,
   children,
   maxWidthClass = "sm:max-w-lg",
+  compactLockScroll = false,
 }: ModalProps) {
   const { t } = useLanguage();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -41,16 +47,69 @@ export function Modal({
       window.scrollTo(0, 0);
     }
 
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    const handleViewportScroll = () => {
+      if (typeof window !== "undefined") {
+        window.scrollTo(0, 0);
+      }
+    };
+    vv?.addEventListener("scroll", handleViewportScroll);
+
+    const preventTouchMove = (e: TouchEvent) => {
+      if (typeof window !== "undefined" && window.innerWidth < 640) {
+        e.preventDefault();
+      }
+    };
+
+    const wrapperEl = wrapperRef.current;
+    const headerEl = headerRef.current;
+
+    if (compactLockScroll && wrapperEl) {
+      wrapperEl.addEventListener("touchmove", preventTouchMove, {
+        passive: false,
+      });
+    } else if (headerEl) {
+      headerEl.addEventListener("touchmove", preventTouchMove, {
+        passive: false,
+      });
+    }
+
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
+      vv?.removeEventListener("scroll", handleViewportScroll);
+      if (focusTimerRef.current !== null) {
+        window.clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+      if (compactLockScroll && wrapperEl) {
+        wrapperEl.removeEventListener("touchmove", preventTouchMove);
+      } else if (headerEl) {
+        headerEl.removeEventListener("touchmove", preventTouchMove);
+      }
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
     };
-  }, [open, onClose]);
+  }, [open, onClose, compactLockScroll]);
 
   if (!open) return null;
 
-  const snapScrollToTop = (e: React.FocusEvent<HTMLDivElement>) => {
+  const handleFocusCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    const tag = e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      if (typeof window !== "undefined") {
+        window.scrollTo(0, 0);
+        if (focusTimerRef.current !== null) {
+          window.clearTimeout(focusTimerRef.current);
+        }
+        focusTimerRef.current = window.setTimeout(() => {
+          window.scrollTo(0, 0);
+          focusTimerRef.current = null;
+        }, 60);
+      }
+    }
+  };
+
+  const handleBlurCapture = (e: React.FocusEvent<HTMLDivElement>) => {
     const tag = e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
       if (typeof window !== "undefined") {
@@ -61,12 +120,13 @@ export function Modal({
 
   return (
     <div
+      ref={wrapperRef}
       className="fixed inset-0 z-50 flex w-full flex-col overflow-hidden overscroll-none bg-[#FAF8F5] p-0 sm:items-center sm:justify-center sm:bg-[#18241E]/55 sm:p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
-      onFocusCapture={snapScrollToTop}
-      onBlurCapture={snapScrollToTop}
+      onFocusCapture={handleFocusCapture}
+      onBlurCapture={handleBlurCapture}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -75,7 +135,10 @@ export function Modal({
         className={`box-border flex h-full w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] ${maxWidthClass} sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-[#E7E1D8] sm:bg-white sm:shadow-2xl`}
       >
         {/* Static Sticky Single-Row Header: Cancel left + Title centered on mobile; Title left + X right on desktop */}
-        <div className="relative flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#FAF8F5] px-3 sm:h-auto sm:border-[#EFEAE2] sm:bg-white sm:px-5 sm:py-3.5">
+        <div
+          ref={headerRef}
+          className="relative flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#FAF8F5] px-3 sm:h-auto sm:border-[#EFEAE2] sm:bg-white sm:px-5 sm:py-3.5"
+        >
           {/* Mobile Cancel button (left) */}
           <button
             type="button"
@@ -114,8 +177,12 @@ export function Modal({
           <span className="w-12 shrink-0 sm:hidden" aria-hidden="true" />
         </div>
 
-        {/* Top-Anchored Scrollable Body (static container — zero iOS resize oscillation) */}
-        <div className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-5 sm:pt-4 sm:pb-4">
+        {/* Top-Anchored Body: overflow-hidden on compact zero-scroll mobile forms */}
+        <div
+          className={`min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overscroll-contain px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:overflow-y-auto sm:px-5 sm:pt-4 sm:pb-4 ${
+            compactLockScroll ? "overflow-hidden" : "overflow-y-auto"
+          }`}
+        >
           {children}
         </div>
       </div>

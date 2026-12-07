@@ -20,6 +20,11 @@ import {
   roundCents,
   todayLocalDateInput,
 } from "@/lib/kidsWallet";
+import {
+  collectHouseholdSurnames,
+  extractMemberFirstName,
+} from "@/lib/memberName";
+import { getWalletTotalBalance, safeInsertWalletTx } from "@/lib/walletSync";
 import type { KidWallet, MiniLoan } from "@/types/database";
 
 const INTEREST_PRESETS = [5, 10, 15] as const;
@@ -84,6 +89,11 @@ export function AdminKidsWalletPanel({
     return () => window.clearTimeout(timer);
   }, [loadAdminData]);
 
+  const householdSurnames = useMemo(
+    () => collectHouseholdSurnames(members),
+    [members]
+  );
+
   const memberMap = useMemo(
     () =>
       new Map(
@@ -92,18 +102,19 @@ export function AdminKidsWalletPanel({
           {
             name:
               m.profile?.full_name || m.profile?.email || t.common.unknownMember,
-            firstName:
-              (
-                m.profile?.full_name ||
-                m.profile?.email ||
-                t.common.unknownMember
-              ).split(" ")[0] || t.common.unknownMember,
+            firstName: extractMemberFirstName(
+              m.profile?.full_name,
+              m.profile?.email,
+              activeFamily?.name,
+              t.common.unknownMember,
+              householdSurnames
+            ),
             avatar: m.profile?.avatar_url,
             role: m.role,
           },
         ])
       ),
-    [members, t.common.unknownMember]
+    [members, activeFamily?.name, householdSurnames, t.common.unknownMember]
   );
 
   const walletById = useMemo(
@@ -177,12 +188,7 @@ export function AdminKidsWalletPanel({
     try {
       const supabase = createClient();
       const principal = roundCents(Number(loan.principal_amount));
-      const totalBefore = roundCents(
-        Number(targetWallet.tithing_balance) +
-          Number(targetWallet.charity_balance) +
-          Number(targetWallet.savings_balance) +
-          Number(targetWallet.spendable_balance)
-      );
+      const totalBefore = getWalletTotalBalance(targetWallet);
       const totalAfter = roundCents(totalBefore + principal);
       const nextSpendable = roundCents(
         Number(targetWallet.spendable_balance) + principal
@@ -202,26 +208,26 @@ export function AdminKidsWalletPanel({
 
       if (walletError) throw walletError;
 
-      const { error: txError } = await supabase
-        .from("wallet_transactions")
-        .insert({
-          wallet_id: targetWallet.id,
-          household_id: activeFamily.id,
-          type: "loan_disbursement",
-          bucket: "spendable",
-          amount: principal,
-          source_or_bucket: "spendable",
-          item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
-          transaction_date: todayLocalDateInput(),
-          tithing_delta: 0,
-          charity_delta: 0,
-          savings_delta: 0,
-          spendable_delta: principal,
-          balance_before: totalBefore,
-          balance_after: totalAfter,
-        });
+      const txOk = await safeInsertWalletTx(supabase, {
+        wallet_id: targetWallet.id,
+        household_id: activeFamily.id,
+        type: "loan_disbursement",
+        bucket: "spendable",
+        amount: principal,
+        source_or_bucket: "spendable",
+        item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
+        transaction_date: todayLocalDateInput(),
+        tithing_delta: 0,
+        fast_offering_delta: 0,
+        charity_delta: 0,
+        savings_delta: 0,
+        investments_delta: 0,
+        spendable_delta: principal,
+        balance_before: totalBefore,
+        balance_after: totalAfter,
+      });
 
-      if (txError) throw txError;
+      if (!txOk) throw new Error(t.errors.generic);
 
       const { error: loanError } = await supabase
         .from("mini_loans")
@@ -275,12 +281,7 @@ export function AdminKidsWalletPanel({
     try {
       const supabase = createClient();
       const installment = roundCents(Number(loan.installment_amount));
-      const totalBefore = roundCents(
-        Number(targetWallet.tithing_balance) +
-          Number(targetWallet.charity_balance) +
-          Number(targetWallet.savings_balance) +
-          Number(targetWallet.spendable_balance)
-      );
+      const totalBefore = getWalletTotalBalance(targetWallet);
       const totalAfter = roundCents(totalBefore - installment);
       const nextRemaining = Math.max(0, loan.remaining_installments - 1);
       const nextStatus = nextRemaining === 0 ? "paid" : "active";
@@ -304,26 +305,26 @@ export function AdminKidsWalletPanel({
 
       if (walletError) throw walletError;
 
-      const { error: txError } = await supabase
-        .from("wallet_transactions")
-        .insert({
-          wallet_id: targetWallet.id,
-          household_id: activeFamily.id,
-          type: "loan_payment",
-          bucket: "spendable",
-          amount: installment,
-          source_or_bucket: "spendable",
-          item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
-          transaction_date: todayLocalDateInput(),
-          tithing_delta: 0,
-          charity_delta: 0,
-          savings_delta: 0,
-          spendable_delta: -installment,
-          balance_before: totalBefore,
-          balance_after: totalAfter,
-        });
+      const txOk = await safeInsertWalletTx(supabase, {
+        wallet_id: targetWallet.id,
+        household_id: activeFamily.id,
+        type: "loan_payment",
+        bucket: "spendable",
+        amount: installment,
+        source_or_bucket: "spendable",
+        item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
+        transaction_date: todayLocalDateInput(),
+        tithing_delta: 0,
+        fast_offering_delta: 0,
+        charity_delta: 0,
+        savings_delta: 0,
+        investments_delta: 0,
+        spendable_delta: -installment,
+        balance_before: totalBefore,
+        balance_after: totalAfter,
+      });
 
-      if (txError) throw txError;
+      if (!txOk) throw new Error(t.errors.generic);
 
       const { error: loanError } = await supabase
         .from("mini_loans")
@@ -589,21 +590,27 @@ export function AdminKidsWalletPanel({
                 {w && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] tabular-nums text-[#6B655E]">
                     <span>
-                      {kw.shortBuckets.tithe}:{" "}
+                      {kw.buckets.giving}:{" "}
                       <strong className="text-[#1A1816]">
-                        {formatCurrency(Number(w.tithing_balance))}
-                      </strong>
-                    </span>
-                    <span>
-                      {kw.shortBuckets.charity}:{" "}
-                      <strong className="text-[#1A1816]">
-                        {formatCurrency(Number(w.charity_balance))}
+                        {formatCurrency(
+                          roundCents(
+                            (Number(w.tithing_balance) || 0) +
+                              (Number(w.fast_offering_balance) || 0) +
+                              (Number(w.charity_balance) || 0)
+                          )
+                        )}
                       </strong>
                     </span>
                     <span>
                       {kw.shortBuckets.save}:{" "}
                       <strong className="text-[#1A1816]">
-                        {formatCurrency(Number(w.savings_balance))}
+                        {formatCurrency(Number(w.savings_balance) || 0)}
+                      </strong>
+                    </span>
+                    <span>
+                      {kw.shortBuckets.invest}:{" "}
+                      <strong className="text-[#1A1816]">
+                        {formatCurrency(Number(w.investments_balance) || 0)}
                       </strong>
                     </span>
                   </div>

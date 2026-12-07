@@ -59,6 +59,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     }
   }, [pathname]);
 
+  // Prevent iOS Safari/Chrome visualViewport from scrolling when virtual keyboard appears
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const handleVisualViewportScroll = () => {
+      if (window.innerWidth < 768) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    vv.addEventListener("scroll", handleVisualViewportScroll);
+    return () => {
+      vv.removeEventListener("scroll", handleVisualViewportScroll);
+    };
+  }, []);
+
   const familyHubItems = [
     {
       href: "/dashboard",

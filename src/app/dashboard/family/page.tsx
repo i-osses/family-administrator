@@ -1329,6 +1329,7 @@ export default function FamilyManagementPage() {
       <Modal
         open={birthdayModalOpen}
         onClose={() => setBirthdayModalOpen(false)}
+        compactLockScroll
         title={
           editingCustomBirthday
             ? language === "es"
@@ -1441,6 +1442,7 @@ export default function FamilyManagementPage() {
       <Modal
         open={Boolean(editingMemberBday)}
         onClose={() => setEditingMemberBday(null)}
+        compactLockScroll
         title={
           language === "es" ? "Cumpleaños del miembro" : "Member Birthday"
         }

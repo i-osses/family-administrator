@@ -39,7 +39,12 @@ import {
 import {
   autoRecoverLegacyBudgetToWallet,
   getOrCreatePersonalWallet,
+  getWalletTotalBalance,
 } from "@/lib/walletSync";
+import {
+  collectHouseholdSurnames,
+  extractMemberFirstName,
+} from "@/lib/memberName";
 import type {
   BudgetEntry,
   CalendarEvent,
@@ -321,6 +326,11 @@ export default function DashboardOverviewPage() {
     [members]
   );
 
+  const householdSurnames = useMemo(
+    () => collectHouseholdSurnames(members),
+    [members]
+  );
+
   const memberMap = useMemo(
     () =>
       new Map(
@@ -328,14 +338,18 @@ export default function DashboardOverviewPage() {
           m.user_id,
           {
             name: m.profile?.full_name || m.profile?.email || t.common.unknownMember,
-            firstName:
-              (m.profile?.full_name || m.profile?.email || t.common.unknownMember)
-                .split(" ")[0] || t.common.unknownMember,
+            firstName: extractMemberFirstName(
+              m.profile?.full_name,
+              m.profile?.email,
+              activeFamily?.name,
+              t.common.unknownMember,
+              householdSurnames
+            ),
             avatar: m.profile?.avatar_url,
           },
         ])
       ),
-    [members, t.common.unknownMember]
+    [members, activeFamily?.name, householdSurnames, t.common.unknownMember]
   );
 
   const upcomingBirthdaysSoon = useMemo(
@@ -375,15 +389,7 @@ export default function DashboardOverviewPage() {
   );
   const showingTodayOnly = todaysEvents.length > 0;
 
-  const myWalletTotal = myKidWallet
-    ? Math.round(
-        ((Number(myKidWallet.tithing_balance) || 0) +
-          (Number(myKidWallet.charity_balance) || 0) +
-          (Number(myKidWallet.savings_balance) || 0) +
-          (Number(myKidWallet.spendable_balance) || 0)) *
-          100
-      ) / 100
-    : null;
+  const myWalletTotal = myKidWallet ? getWalletTotalBalance(myKidWallet) : null;
   const myWalletSpendable = myKidWallet
     ? Number(myKidWallet.spendable_balance) || 0
     : null;

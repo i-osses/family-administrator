@@ -11,11 +11,42 @@ import type {
   WalletTransaction,
 } from "@/types/database";
 
+export interface SixSubAccountDeltas {
+  tithing: number;
+  fast_offering: number;
+  charity: number;
+  savings: number;
+  investments: number;
+  spendable: number;
+}
+
+export function getWalletInvestmentsPct(w: KidWallet): number {
+  if (
+    w.investments_pct !== undefined &&
+    w.investments_pct !== null &&
+    Number.isFinite(Number(w.investments_pct))
+  ) {
+    return Number(w.investments_pct);
+  }
+  return Number(w.charity_pct ?? 10);
+}
+
+export function getWalletTotalBalance(w: KidWallet): number {
+  return roundCents(
+    (Number(w.tithing_balance) || 0) +
+      (Number(w.fast_offering_balance) || 0) +
+      (Number(w.charity_balance) || 0) +
+      (Number(w.savings_balance) || 0) +
+      (Number(w.investments_balance) || 0) +
+      (Number(w.spendable_balance) || 0)
+  );
+}
+
 export function mapPersonalBucketToWallet(
   bucket: PersonalBucket
 ): Exclude<WalletBucket, "auto_split"> {
   if (bucket === "tithing") return "tithing";
-  if (bucket === "investment") return "charity";
+  if (bucket === "investment") return "investments";
   if (bucket === "savings") return "savings";
   return "spendable";
 }
@@ -24,7 +55,7 @@ export function mapWalletBucketToPersonal(
   bucket: WalletBucket
 ): PersonalBucket {
   if (bucket === "tithing") return "tithing";
-  if (bucket === "charity") return "investment";
+  if (bucket === "investments") return "investment";
   if (bucket === "savings") return "savings";
   return "free_to_spend";
 }
@@ -40,7 +71,9 @@ function makeFallbackKey(
     .toLowerCase()}`;
 }
 
-function isMissingColumnError(err: { code?: string; message?: string } | null): boolean {
+function isMissingColumnError(
+  err: { code?: string; message?: string } | null
+): boolean {
   if (!err) return false;
   return (
     err.code === "42703" ||
@@ -49,52 +82,141 @@ function isMissingColumnError(err: { code?: string; message?: string } | null): 
   );
 }
 
-function isCheckConstraintError(err: { code?: string; message?: string } | null): boolean {
+function isCheckConstraintError(
+  err: { code?: string; message?: string } | null
+): boolean {
   if (!err) return false;
   return err.code === "23514";
 }
 
-function computeRowDeltas(
+export function computeRowDeltas(
   tx: WalletTransaction,
   wallet: KidWallet
-): { tithing: number; charity: number; savings: number; spendable: number } {
+): SixSubAccountDeltas {
   const hasStored =
     Number(tx.tithing_delta || 0) !== 0 ||
+    Number(tx.fast_offering_delta || 0) !== 0 ||
     Number(tx.charity_delta || 0) !== 0 ||
     Number(tx.savings_delta || 0) !== 0 ||
+    Number(tx.investments_delta || 0) !== 0 ||
     Number(tx.spendable_delta || 0) !== 0;
 
   if (hasStored) {
     return {
       tithing: roundCents(Number(tx.tithing_delta) || 0),
+      fast_offering: roundCents(Number(tx.fast_offering_delta) || 0),
       charity: roundCents(Number(tx.charity_delta) || 0),
       savings: roundCents(Number(tx.savings_delta) || 0),
+      investments: roundCents(Number(tx.investments_delta) || 0),
       spendable: roundCents(Number(tx.spendable_delta) || 0),
     };
   }
 
   const amt = roundCents(Number(tx.amount) || 0);
   if (tx.type === "income") {
-    return calculateKidsIncomeSplit(
+    const split = calculateKidsIncomeSplit(
       amt,
       Number(wallet.tithing_pct ?? 10),
-      Number(wallet.charity_pct ?? 10),
-      Number(wallet.savings_pct ?? 30)
+      Number(wallet.savings_pct ?? 30),
+      getWalletInvestmentsPct(wallet)
     );
+    return {
+      tithing: split.tithing,
+      fast_offering: 0,
+      charity: 0,
+      savings: split.savings,
+      investments: split.investments,
+      spendable: split.spendable,
+    };
+  }
+  if (tx.type === "transfer") {
+    if (tx.bucket === "fast_offering") {
+      return {
+        tithing: 0,
+        fast_offering: amt,
+        charity: 0,
+        savings: 0,
+        investments: 0,
+        spendable: -amt,
+      };
+    }
+    return {
+      tithing: 0,
+      fast_offering: 0,
+      charity: amt,
+      savings: 0,
+      investments: 0,
+      spendable: -amt,
+    };
   }
   if (tx.type === "loan_disbursement") {
-    return { tithing: 0, charity: 0, savings: 0, spendable: amt };
+    return {
+      tithing: 0,
+      fast_offering: 0,
+      charity: 0,
+      savings: 0,
+      investments: 0,
+      spendable: amt,
+    };
   }
   if (tx.bucket === "tithing") {
-    return { tithing: -amt, charity: 0, savings: 0, spendable: 0 };
+    return {
+      tithing: -amt,
+      fast_offering: 0,
+      charity: 0,
+      savings: 0,
+      investments: 0,
+      spendable: 0,
+    };
+  }
+  if (tx.bucket === "fast_offering") {
+    return {
+      tithing: 0,
+      fast_offering: -amt,
+      charity: 0,
+      savings: 0,
+      investments: 0,
+      spendable: 0,
+    };
   }
   if (tx.bucket === "charity") {
-    return { tithing: 0, charity: -amt, savings: 0, spendable: 0 };
+    return {
+      tithing: 0,
+      fast_offering: 0,
+      charity: -amt,
+      savings: 0,
+      investments: 0,
+      spendable: 0,
+    };
   }
   if (tx.bucket === "savings") {
-    return { tithing: 0, charity: 0, savings: -amt, spendable: 0 };
+    return {
+      tithing: 0,
+      fast_offering: 0,
+      charity: 0,
+      savings: -amt,
+      investments: 0,
+      spendable: 0,
+    };
   }
-  return { tithing: 0, charity: 0, savings: 0, spendable: -amt };
+  if (tx.bucket === "investments") {
+    return {
+      tithing: 0,
+      fast_offering: 0,
+      charity: 0,
+      savings: 0,
+      investments: -amt,
+      spendable: 0,
+    };
+  }
+  return {
+    tithing: 0,
+    fast_offering: 0,
+    charity: 0,
+    savings: 0,
+    investments: 0,
+    spendable: -amt,
+  };
 }
 
 /**
@@ -116,7 +238,7 @@ export async function getOrCreatePersonalWallet(
   if (existing) return existing as KidWallet;
 
   let tPct = 10;
-  let cPct = 10;
+  let invPct = 10;
   let sPct = 30;
   let spPct = 50;
 
@@ -129,36 +251,55 @@ export async function getOrCreatePersonalWallet(
   if (budgetSettings) {
     const bs = budgetSettings as PersonalBudgetSettings;
     const t = roundCents(Number(bs.tithing_pct) || 0);
-    const c = roundCents(Number(bs.investment_pct) || 0);
+    const inv = roundCents(Number(bs.investment_pct) || 0);
     const s = roundCents(Number(bs.savings_pct) || 0);
-    const sp = roundCents(Math.max(0, 100 - (t + c + s)));
-    if (Math.abs(roundCents(t + c + s + sp) - 100) <= 0.01) {
+    const sp = roundCents(Math.max(0, 100 - (t + inv + s)));
+    if (Math.abs(roundCents(t + inv + s + sp) - 100) <= 0.01) {
       tPct = t;
-      cPct = c;
+      invPct = inv;
       sPct = s;
       spPct = sp;
     }
   }
 
-  const { data: created, error } = await supabase
+  let { data: created, error } = await supabase
     .from("kid_wallets")
     .insert({
       household_id: householdId,
       child_user_id: userId,
       tithing_pct: tPct,
-      charity_pct: cPct,
+      charity_pct: 0,
       savings_pct: sPct,
+      investments_pct: invPct,
       spendable_pct: spPct,
     })
     .select("*")
     .single();
+
+  // Graceful fallback for pre-20261208 schema (no investments_pct column yet)
+  if (error && (isMissingColumnError(error) || isCheckConstraintError(error))) {
+    const retry = await supabase
+      .from("kid_wallets")
+      .insert({
+        household_id: householdId,
+        child_user_id: userId,
+        tithing_pct: tPct,
+        charity_pct: invPct,
+        savings_pct: sPct,
+        spendable_pct: spPct,
+      })
+      .select("*")
+      .single();
+    created = retry.data;
+    error = retry.error;
+  }
 
   if (error || !created) return null;
   return created as KidWallet;
 }
 
 /**
- * Recomputes authoritative 4-bucket balances on kid_wallets from the full
+ * Recomputes authoritative 6-sub-account balances on kid_wallets from the full
  * wallet_transactions ledger, and updates chronological balance_before / balance_after.
  */
 export async function recomputeWalletBalancesFromLedger(
@@ -175,14 +316,23 @@ export async function recomputeWalletBalancesFromLedger(
   const txs = (rows as WalletTransaction[]) ?? [];
 
   let tithing = 0;
+  let fastOffering = 0;
   let charity = 0;
   let savings = 0;
+  let investments = 0;
   let spendable = 0;
   let running = 0;
 
   for (const tx of txs) {
     const d = computeRowDeltas(tx, wallet);
-    const deltaSum = roundCents(d.tithing + d.charity + d.savings + d.spendable);
+    const deltaSum = roundCents(
+      d.tithing +
+        d.fast_offering +
+        d.charity +
+        d.savings +
+        d.investments +
+        d.spendable
+    );
     const before = running;
     const after = roundCents(running + deltaSum);
 
@@ -194,32 +344,52 @@ export async function recomputeWalletBalancesFromLedger(
       tx.balance_after === undefined ||
       Math.abs(Number(tx.balance_after) - after) > 0.005
     ) {
-      await supabase
+      const { error: txUpdErr } = await supabase
         .from("wallet_transactions")
         .update({
           tithing_delta: d.tithing,
+          fast_offering_delta: d.fast_offering,
           charity_delta: d.charity,
           savings_delta: d.savings,
+          investments_delta: d.investments,
           spendable_delta: d.spendable,
           balance_before: before,
           balance_after: after,
         })
         .eq("id", tx.id);
+
+      if (txUpdErr && isMissingColumnError(txUpdErr)) {
+        await supabase
+          .from("wallet_transactions")
+          .update({
+            tithing_delta: d.tithing,
+            charity_delta: roundCents(d.charity + d.investments + d.fast_offering),
+            savings_delta: d.savings,
+            spendable_delta: d.spendable,
+            balance_before: before,
+            balance_after: after,
+          })
+          .eq("id", tx.id);
+      }
     }
 
     running = after;
     tithing = roundCents(tithing + d.tithing);
+    fastOffering = roundCents(fastOffering + d.fast_offering);
     charity = roundCents(charity + d.charity);
     savings = roundCents(savings + d.savings);
+    investments = roundCents(investments + d.investments);
     spendable = roundCents(spendable + d.spendable);
   }
 
-  const { data: updated } = await supabase
+  let { data: updated, error: updErr } = await supabase
     .from("kid_wallets")
     .update({
       tithing_balance: tithing,
+      fast_offering_balance: fastOffering,
       charity_balance: charity,
       savings_balance: savings,
+      investments_balance: investments,
       spendable_balance: spendable,
       updated_at: new Date().toISOString(),
     })
@@ -227,20 +397,41 @@ export async function recomputeWalletBalancesFromLedger(
     .select("*")
     .single();
 
-  return (updated as KidWallet | null) ?? {
-    ...wallet,
-    tithing_balance: tithing,
-    charity_balance: charity,
-    savings_balance: savings,
-    spendable_balance: spendable,
-  };
+  if (updErr && isMissingColumnError(updErr)) {
+    const retry = await supabase
+      .from("kid_wallets")
+      .update({
+        tithing_balance: tithing,
+        charity_balance: roundCents(charity + investments + fastOffering),
+        savings_balance: savings,
+        spendable_balance: spendable,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", wallet.id)
+      .select("*")
+      .single();
+    updated = retry.data;
+    updErr = retry.error;
+  }
+
+  return (
+    (updated as KidWallet | null) ?? {
+      ...wallet,
+      tithing_balance: tithing,
+      fast_offering_balance: fastOffering,
+      charity_balance: charity,
+      savings_balance: savings,
+      investments_balance: investments,
+      spendable_balance: spendable,
+    }
+  );
 }
 
 /**
  * Safely inserts a wallet_transactions row with automatic fallbacks for
- * pre-migration schemas (missing linkage/delta columns or 'savings' source check).
+ * pre-migration schemas (missing columns or narrower CHECK constraints).
  */
-async function safeInsertWalletTx(
+export async function safeInsertWalletTx(
   supabase: SupabaseClient,
   payload: {
     wallet_id: string;
@@ -252,8 +443,10 @@ async function safeInsertWalletTx(
     item_description: string;
     transaction_date: string;
     tithing_delta: number;
+    fast_offering_delta?: number;
     charity_delta: number;
     savings_delta: number;
+    investments_delta?: number;
     spendable_delta: number;
     balance_before?: number | null;
     balance_after?: number | null;
@@ -264,67 +457,59 @@ async function safeInsertWalletTx(
 ): Promise<boolean> {
   let { error } = await supabase.from("wallet_transactions").insert(payload);
 
-  // Fallback 1: If 'savings' is not yet allowed in source_or_bucket CHECK, store 'other' while keeping bucket='savings'
-  if (
-    error &&
-    isCheckConstraintError(error) &&
-    payload.source_or_bucket === "savings"
-  ) {
-    const retry1 = await supabase.from("wallet_transactions").insert({
-      ...payload,
-      source_or_bucket: "other",
-    });
-    error = retry1.error;
-  }
+  if (error && (isMissingColumnError(error) || isCheckConstraintError(error))) {
+    const legacyBucket: WalletBucket =
+      payload.bucket === "investments" || payload.bucket === "fast_offering"
+        ? "charity"
+        : payload.bucket;
+    const legacySource: WalletSourceOrBucket =
+      payload.source_or_bucket === "investments" ||
+      payload.source_or_bucket === "fast_offering" ||
+      payload.source_or_bucket === "savings"
+        ? "other"
+        : payload.source_or_bucket;
+    const legacyType =
+      payload.type === "transfer" ? "spend" : payload.type;
 
-  // Fallback 2: If linkage columns (source_income_id / source_bucket_tx_id) are not yet migrated
-  if (error && isMissingColumnError(error)) {
-    const withoutLinks = {
+    const retry1 = await supabase.from("wallet_transactions").insert({
       wallet_id: payload.wallet_id,
       household_id: payload.household_id,
-      type: payload.type,
-      bucket: payload.bucket,
+      type: legacyType,
+      bucket: legacyBucket,
       amount: payload.amount,
-      source_or_bucket:
-        payload.source_or_bucket === "savings"
-          ? "other"
-          : payload.source_or_bucket,
+      source_or_bucket: legacySource,
       item_description: payload.item_description,
       transaction_date: payload.transaction_date,
       tithing_delta: payload.tithing_delta,
-      charity_delta: payload.charity_delta,
+      charity_delta: roundCents(
+        (payload.charity_delta || 0) +
+          (payload.investments_delta || 0) +
+          (payload.fast_offering_delta || 0)
+      ),
       savings_delta: payload.savings_delta,
       spendable_delta: payload.spendable_delta,
       balance_before: payload.balance_before ?? null,
       balance_after: payload.balance_after ?? null,
       ...(payload.created_at ? { created_at: payload.created_at } : {}),
-    };
-    const retry2 = await supabase
-      .from("wallet_transactions")
-      .insert(withoutLinks);
-    error = retry2.error;
+    });
+    error = retry1.error;
 
-    // Fallback 3: Pre-20261206 minimal wallet_transactions schema
     if (error && isMissingColumnError(error)) {
-      const retry3 = await supabase.from("wallet_transactions").insert({
+      const retry2 = await supabase.from("wallet_transactions").insert({
         wallet_id: payload.wallet_id,
         household_id: payload.household_id,
-        type: payload.type,
-        bucket: payload.bucket,
+        type: legacyType,
+        bucket: legacyBucket,
         amount: payload.amount,
-        source_or_bucket:
-          payload.source_or_bucket === "savings"
-            ? "other"
-            : payload.source_or_bucket,
+        source_or_bucket: legacySource,
         item_description: payload.item_description,
         transaction_date: payload.transaction_date,
         ...(payload.created_at ? { created_at: payload.created_at } : {}),
       });
-      error = retry3.error;
+      error = retry2.error;
     }
   }
 
-  // Ignore unique violation (already backfilled concurrently)
   if (error && error.code === "23505") {
     return false;
   }
@@ -335,8 +520,7 @@ async function safeInsertWalletTx(
 /**
  * Idempotently imports any historical personal_income_entries and
  * personal_bucket_transactions rows not yet present in wallet_transactions,
- * ensuring the user's existing balances & transaction history immediately
- * appear in My Space -> Wallet without duplicating or overwriting data.
+ * mapping investment_amount / 'investment' cleanly into Investments.
  */
 export async function autoRecoverLegacyBudgetToWallet(
   supabase: SupabaseClient,
@@ -394,35 +578,37 @@ export async function autoRecoverLegacyBudgetToWallet(
   // If wallet is pristine (0 transactions & 0 balance), adopt saved personal_budget_settings percentages
   if (
     existingWalletTxs.length === 0 &&
-    Number(wallet.tithing_balance) === 0 &&
-    Number(wallet.charity_balance) === 0 &&
-    Number(wallet.savings_balance) === 0 &&
-    Number(wallet.spendable_balance) === 0 &&
+    getWalletTotalBalance(wallet) === 0 &&
     settingsRes.data
   ) {
     const bs = settingsRes.data as PersonalBudgetSettings;
     const tPct = roundCents(Number(bs.tithing_pct) || 0);
-    const cPct = roundCents(Number(bs.investment_pct) || 0);
+    const invPct = roundCents(Number(bs.investment_pct) || 0);
     const sPct = roundCents(Number(bs.savings_pct) || 0);
-    const spPct = roundCents(Math.max(0, 100 - (tPct + cPct + sPct)));
-    if (Math.abs(roundCents(tPct + cPct + sPct + spPct) - 100) <= 0.01) {
-      await supabase
+    const spPct = roundCents(Math.max(0, 100 - (tPct + invPct + sPct)));
+    if (Math.abs(roundCents(tPct + invPct + sPct + spPct) - 100) <= 0.01) {
+      const { error: pctErr } = await supabase
         .from("kid_wallets")
         .update({
           tithing_pct: tPct,
-          charity_pct: cPct,
+          charity_pct: 0,
           savings_pct: sPct,
+          investments_pct: invPct,
           spendable_pct: spPct,
           updated_at: new Date().toISOString(),
         })
         .eq("id", wallet.id);
-      updatedWallet = {
-        ...updatedWallet,
-        tithing_pct: tPct,
-        charity_pct: cPct,
-        savings_pct: sPct,
-        spendable_pct: spPct,
-      };
+
+      if (!pctErr) {
+        updatedWallet = {
+          ...updatedWallet,
+          tithing_pct: tPct,
+          charity_pct: 0,
+          savings_pct: sPct,
+          investments_pct: invPct,
+          spendable_pct: spPct,
+        };
+      }
     }
   }
 
@@ -447,8 +633,10 @@ export async function autoRecoverLegacyBudgetToWallet(
       item_description: inc.source,
       transaction_date: inc.entry_date,
       tithing_delta: roundCents(Number(inc.tithing_amount)),
-      charity_delta: roundCents(Number(inc.investment_amount)),
+      fast_offering_delta: 0,
+      charity_delta: 0,
       savings_delta: roundCents(Number(inc.savings_amount)),
+      investments_delta: roundCents(Number(inc.investment_amount)),
       spendable_delta: roundCents(Number(inc.free_to_spend_amount)),
       source_income_id: inc.id,
       created_at: inc.created_at,
@@ -481,8 +669,10 @@ export async function autoRecoverLegacyBudgetToWallet(
       item_description: btx.title,
       transaction_date: btx.transaction_date,
       tithing_delta: wBucket === "tithing" ? -amt : 0,
-      charity_delta: wBucket === "charity" ? -amt : 0,
+      fast_offering_delta: 0,
+      charity_delta: 0,
       savings_delta: wBucket === "savings" ? -amt : 0,
+      investments_delta: wBucket === "investments" ? -amt : 0,
       spendable_delta: wBucket === "spendable" ? -amt : 0,
       source_bucket_tx_id: btx.id,
       created_at: btx.created_at,
@@ -534,16 +724,30 @@ export async function syncBudgetSplitsToWallet(
     ) {
       return;
     }
-    await supabase
+    const { error } = await supabase
       .from("kid_wallets")
       .update({
         tithing_pct: roundCents(tithingPct),
-        charity_pct: roundCents(investmentPct),
+        charity_pct: 0,
         savings_pct: roundCents(savingsPct),
+        investments_pct: roundCents(investmentPct),
         spendable_pct: spendablePct,
         updated_at: new Date().toISOString(),
       })
       .eq("id", wallet.id);
+
+    if (error && (isMissingColumnError(error) || isCheckConstraintError(error))) {
+      await supabase
+        .from("kid_wallets")
+        .update({
+          tithing_pct: roundCents(tithingPct),
+          charity_pct: roundCents(investmentPct),
+          savings_pct: roundCents(savingsPct),
+          spendable_pct: spendablePct,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", wallet.id);
+    }
   } catch {
     // Non-fatal mirror failure
   }
@@ -574,8 +778,10 @@ export async function syncBudgetIncomeToWallet(
       item_description: entry.source,
       transaction_date: entry.entry_date,
       tithing_delta: roundCents(Number(entry.tithing_amount)),
-      charity_delta: roundCents(Number(entry.investment_amount)),
+      fast_offering_delta: 0,
+      charity_delta: 0,
       savings_delta: roundCents(Number(entry.savings_amount)),
+      investments_delta: roundCents(Number(entry.investment_amount)),
       spendable_delta: roundCents(Number(entry.free_to_spend_amount)),
       source_income_id: entry.id,
     });
@@ -614,8 +820,10 @@ export async function syncBudgetTxToWallet(
       item_description: tx.title,
       transaction_date: tx.transaction_date,
       tithing_delta: wBucket === "tithing" ? -amt : 0,
-      charity_delta: wBucket === "charity" ? -amt : 0,
+      fast_offering_delta: 0,
+      charity_delta: 0,
       savings_delta: wBucket === "savings" ? -amt : 0,
+      investments_delta: wBucket === "investments" ? -amt : 0,
       spendable_delta: wBucket === "spendable" ? -amt : 0,
       source_bucket_tx_id: tx.id,
     });
@@ -730,7 +938,7 @@ export async function syncWalletSettingsToBudget(
   supabase: SupabaseClient,
   userId: string,
   tithingPct: number,
-  charityPct: number,
+  investmentsPct: number,
   savingsPct: number
 ): Promise<void> {
   try {
@@ -738,7 +946,7 @@ export async function syncWalletSettingsToBudget(
       {
         user_id: userId,
         tithing_pct: roundCents(tithingPct),
-        investment_pct: roundCents(charityPct),
+        investment_pct: roundCents(investmentsPct),
         savings_pct: roundCents(savingsPct),
         updated_at: new Date().toISOString(),
       },
@@ -756,10 +964,10 @@ export async function syncWalletIncomeToBudget(
     source: string;
     amount: number;
     tithingPct: number;
-    charityPct: number;
+    investmentsPct: number;
     savingsPct: number;
     tithingAmount: number;
-    charityAmount: number;
+    investmentsAmount: number;
     savingsAmount: number;
     spendableAmount: number;
     entryDate: string;
@@ -773,10 +981,10 @@ export async function syncWalletIncomeToBudget(
         source: params.source,
         amount: roundCents(params.amount),
         tithing_pct: roundCents(params.tithingPct),
-        investment_pct: roundCents(params.charityPct),
+        investment_pct: roundCents(params.investmentsPct),
         savings_pct: roundCents(params.savingsPct),
         tithing_amount: roundCents(params.tithingAmount),
-        investment_amount: roundCents(params.charityAmount),
+        investment_amount: roundCents(params.investmentsAmount),
         savings_amount: roundCents(params.savingsAmount),
         free_to_spend_amount: roundCents(params.spendableAmount),
         entry_date: params.entryDate,
