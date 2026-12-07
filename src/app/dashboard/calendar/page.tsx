@@ -38,6 +38,7 @@ import {
   getBirthdaysForYearRange,
   type UnifiedBirthday,
 } from "@/lib/birthdays";
+import { extractMemberFirstName } from "@/lib/memberName";
 import type {
   CalendarEvent,
   CalendarEventKind,
@@ -1043,12 +1044,12 @@ export default function CalendarPage() {
         {members.map((member) => {
           const active = memberFilter === member.user_id;
           const dotColor = getMemberColor(member.user_id, orderedMemberIds);
-          const firstName =
-            (
-              member.profile?.full_name ||
-              member.profile?.email ||
-              t.common.unknownMember
-            ).split(" ")[0] || t.common.unknownMember;
+          const firstName = extractMemberFirstName(
+            member.profile?.full_name,
+            member.profile?.email,
+            activeFamily.name,
+            t.common.unknownMember
+          );
           return (
             <button
               key={member.user_id}

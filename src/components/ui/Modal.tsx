@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import { useVisualViewport } from "@/hooks/useVisualViewport";
 
 interface ModalProps {
   open: boolean;
@@ -22,6 +23,8 @@ export function Modal({
   maxWidthClass = "sm:max-w-lg",
 }: ModalProps) {
   const { t } = useLanguage();
+  const { height: viewportHeight, offsetTop, isMobile } =
+    useVisualViewport(open);
 
   useEffect(() => {
     if (!open) return;
@@ -31,12 +34,15 @@ export function Modal({
     };
     document.addEventListener("keydown", handleKeyDown);
 
-    // Lock background scroll without position:fixed to eliminate iOS WebKit viewport jitter
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
 
     document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
+
+    if (typeof window !== "undefined") {
+      window.scrollTo(0, 0);
+    }
 
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
@@ -47,9 +53,24 @@ export function Modal({
 
   if (!open) return null;
 
+  const mobileViewportStyle: React.CSSProperties | undefined =
+    isMobile && viewportHeight
+      ? {
+          height: `${viewportHeight}px`,
+          top: `${offsetTop}px`,
+          bottom: "auto",
+        }
+      : undefined;
+
+  const mobilePanelStyle: React.CSSProperties | undefined =
+    isMobile && viewportHeight
+      ? { height: `${viewportHeight}px` }
+      : undefined;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[#FAF8F5] p-0 sm:items-center sm:justify-center sm:bg-[#18241E]/55 sm:p-4 sm:backdrop-blur-xs"
+      style={mobileViewportStyle}
+      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[#FAF8F5] p-0 sm:inset-0 sm:h-auto sm:items-center sm:justify-center sm:bg-[#18241E]/55 sm:p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -58,7 +79,8 @@ export function Modal({
       }}
     >
       <div
-        className={`box-border flex h-[100dvh] w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] ${maxWidthClass} sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-[#E7E1D8] sm:bg-white sm:shadow-2xl`}
+        style={mobilePanelStyle}
+        className={`box-border flex h-full w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] ${maxWidthClass} sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-[#E7E1D8] sm:bg-white sm:shadow-2xl`}
       >
         {/* Sticky Single-Row Header: Cancel left + Title centered on mobile; Title left + X right on desktop */}
         <div className="relative flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#FAF8F5] px-3 sm:h-auto sm:border-[#EFEAE2] sm:bg-white sm:px-5 sm:py-3.5">
@@ -100,7 +122,7 @@ export function Modal({
           <span className="w-12 shrink-0 sm:hidden" aria-hidden="true" />
         </div>
 
-        {/* Top-Anchored Scrollable Body (zero iOS virtual keyboard jump) */}
+        {/* Top-Anchored Scrollable Body (fits strictly above iOS keyboard) */}
         <div className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-5 sm:pt-4 sm:pb-4">
           {children}
         </div>

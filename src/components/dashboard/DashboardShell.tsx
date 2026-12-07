@@ -132,7 +132,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   ];
 
   return (
-    <div className="flex h-[100dvh] w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] text-[#1A1816] md:h-auto md:min-h-screen md:flex-row md:overflow-visible">
+    <div className="flex h-full w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] text-[#1A1816] md:h-auto md:min-h-screen md:flex-row md:overflow-visible">
       {/* Desktop Sidebar */}
       <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-[248px] md:flex-col md:border-r md:border-black/[0.07] md:bg-[#FDFCFA]">
         <div className="flex h-14 items-center px-5">

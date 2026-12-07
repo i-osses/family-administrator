@@ -23,7 +23,7 @@ export function LoginCard({
   const isInviteFlow = nextPath.startsWith("/invite/");
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F5F0]">
+    <div className="flex h-full min-h-screen flex-col overflow-y-auto overscroll-contain bg-[#F7F5F0]">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-5 sm:px-6">
         <Link
           href="/"

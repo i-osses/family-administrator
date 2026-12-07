@@ -1,11 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { BookMarked, Flame, Landmark, Lock, Wallet } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { getKidsWalletDictionary } from "@/lib/i18n/kidsWalletDictionary";
-import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { PersonalMemoryVault } from "@/components/my-space/PersonalMemoryVault";
 import { PersonalBucketBudget } from "@/components/my-space/PersonalBucketBudget";
@@ -15,8 +12,7 @@ import { KidsStewardshipWallet } from "@/components/kids-wallet/KidsStewardshipW
 type MySpaceTab = "wallet" | "vault" | "budget" | "habits";
 
 function MySpaceContent() {
-  const { language, t, tv } = useLanguage();
-  const kw = useMemo(() => getKidsWalletDictionary(language), [language]);
+  const { language, t } = useLanguage();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const actionParam = searchParams.get("action");
@@ -46,30 +42,26 @@ function MySpaceContent() {
     return () => window.clearTimeout(timer);
   }, [tabParam]);
 
-  const tabOptions = [
+  const tabOptions: { id: string; value: MySpaceTab; label: string }[] = [
     {
       id: "myspace-tab-wallet",
-      value: "wallet" as const,
-      label: kw.tabLabel,
-      icon: <Landmark className="h-3.5 w-3.5 text-[#2C4C3B]" />,
+      value: "wallet",
+      label: language === "es" ? "Cartera" : "Wallet",
     },
     {
       id: "myspace-tab-vault",
-      value: "vault" as const,
-      label: tv.vault.tabLabel,
-      icon: <BookMarked className="h-3.5 w-3.5 text-[#2C4C3B]" />,
+      value: "vault",
+      label: language === "es" ? "Bóveda" : "Vault",
     },
     {
       id: "myspace-tab-budget",
-      value: "budget" as const,
-      label: t.mySpace.budgetTab,
-      icon: <Wallet className="h-3.5 w-3.5 text-[#3B6998]" />,
+      value: "budget",
+      label: language === "es" ? "Gastos" : "Budget",
     },
     {
       id: "myspace-tab-habits",
-      value: "habits" as const,
+      value: "habits",
       label: language === "es" ? "Hábitos" : "Habits",
-      icon: <Flame className="h-3.5 w-3.5 text-[#C45D3E]" />,
     },
   ];
 
@@ -81,35 +73,44 @@ function MySpaceContent() {
       : null;
 
   return (
-    <div className="space-y-2.5 sm:space-y-4">
-      {/* Compact Single-Row Header + Segmented Pill Switcher */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span
-              title={t.mySpace.privacyBanner}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FBF0EC] text-[#C45D3E]"
-            >
-              <Lock className="h-3.5 w-3.5" />
-            </span>
-            <h1 className="font-display text-lg font-bold tracking-tight text-[#1A1816] sm:text-xl">
-              {t.mySpace.title}
-            </h1>
-          </div>
-          <span className="rounded-full bg-[#FBF0EC] px-2 py-0.5 text-[10px] font-semibold text-[#923D23] sm:hidden">
-            {t.common.privateBadge}
-          </span>
-        </div>
+    <div className="space-y-3 sm:space-y-4">
+      {/* Clean Header + Single-Word Underline Tab Bar */}
+      <div className="space-y-2 sm:flex sm:items-end sm:justify-between sm:space-y-0 sm:border-b sm:border-black/[0.08]">
+        <h1 className="font-display text-[26px] leading-tight font-bold tracking-tight text-[#1A1816] sm:pb-2.5 sm:text-2xl">
+          {t.mySpace.title}
+        </h1>
 
-        <div className="w-full sm:w-auto sm:min-w-[400px]">
-          <SegmentedControl
-            fullWidth
-            size="sm"
-            ariaLabel={t.mySpace.title}
-            value={activeTab}
-            onChange={setActiveTab}
-            options={tabOptions}
-          />
+        <div
+          role="tablist"
+          aria-label={t.mySpace.title}
+          className="grid w-full grid-cols-4 border-b border-black/[0.08] sm:w-auto sm:min-w-[340px] sm:border-b-0"
+        >
+          {tabOptions.map((opt) => {
+            const active = activeTab === opt.value;
+            return (
+              <button
+                key={opt.value}
+                id={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(opt.value)}
+                className={`relative px-1 pb-2.5 pt-1 text-center text-[15px] whitespace-nowrap transition-colors cursor-pointer sm:px-4 ${
+                  active
+                    ? "font-semibold text-[#2C4C3B]"
+                    : "font-medium text-[#4A4640] hover:text-[#1A1816]"
+                }`}
+              >
+                <span className="whitespace-nowrap">{opt.label}</span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-1.5 bottom-0 h-[2.5px] rounded-full bg-[#2C4C3B] sm:inset-x-3"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
