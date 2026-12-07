@@ -24,6 +24,13 @@ import { Modal } from "@/components/ui/Modal";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
+import {
+  syncBudgetIncomeToWallet,
+  syncBudgetSplitsToWallet,
+  syncBudgetTxToWallet,
+  syncDeleteBudgetIncomeFromWallet,
+  syncDeleteBudgetTxFromWallet,
+} from "@/lib/walletSync";
 import type {
   PersonalBucket,
   PersonalBucketTransaction,
@@ -74,7 +81,7 @@ export function PersonalBucketBudget({
   const { language, t, formatCurrency, formatDate } = useLanguage();
   const { showToast } = useToast();
   const { confirm } = useConfirm();
-  const { profile } = useFamily();
+  const { profile, activeFamily } = useFamily();
   const autoOpenedRef = React.useRef(false);
 
   const [loading, setLoading] = useState(true);
@@ -296,11 +303,11 @@ export function PersonalBucketBudget({
       !Number.isFinite(tPct) ||
       !Number.isFinite(iPct) ||
       !Number.isFinite(sPct) ||
-      tPct < 10 ||
-      iPct < 10 ||
-      sPct < 10
+      tPct < 0 ||
+      iPct < 0 ||
+      sPct < 0
     ) {
-      showToast(t.mySpace.budget.minTenPercentRule, "error");
+      showToast(t.mySpace.budget.totalExceedsHundredError, "error");
       return;
     }
 
@@ -323,6 +330,15 @@ export function PersonalBucketBudget({
         { onConflict: "user_id" }
       );
       if (error) throw error;
+
+      await syncBudgetSplitsToWallet(
+        supabase,
+        activeFamily?.id,
+        profile.id,
+        tPct,
+        iPct,
+        sPct
+      );
 
       setSettings({
         user_id: profile.id,
@@ -362,21 +378,34 @@ export function PersonalBucketBudget({
     setSavingIncome(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.from("personal_income_entries").insert({
-        user_id: profile.id,
-        source: incomeSource.trim(),
-        amount: roundCents(amountNum),
-        tithing_pct: settings.tithing_pct,
-        investment_pct: settings.investment_pct,
-        savings_pct: settings.savings_pct,
-        tithing_amount: split.tithing,
-        investment_amount: split.investment,
-        savings_amount: split.savings,
-        free_to_spend_amount: split.freeToSpend,
-        entry_date: incomeDate,
-        notes: incomeNotes.trim() || null,
-      });
+      const { data: createdEntry, error } = await supabase
+        .from("personal_income_entries")
+        .insert({
+          user_id: profile.id,
+          source: incomeSource.trim(),
+          amount: roundCents(amountNum),
+          tithing_pct: settings.tithing_pct,
+          investment_pct: settings.investment_pct,
+          savings_pct: settings.savings_pct,
+          tithing_amount: split.tithing,
+          investment_amount: split.investment,
+          savings_amount: split.savings,
+          free_to_spend_amount: split.freeToSpend,
+          entry_date: incomeDate,
+          notes: incomeNotes.trim() || null,
+        })
+        .select("*")
+        .single();
       if (error) throw error;
+
+      if (createdEntry) {
+        await syncBudgetIncomeToWallet(
+          supabase,
+          activeFamily?.id,
+          profile.id,
+          createdEntry as PersonalIncomeEntry
+        );
+      }
 
       setIncomeOpen(false);
       setIncomeSource("");
@@ -416,7 +445,7 @@ export function PersonalBucketBudget({
     setSavingTx(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase
+      const { data: createdTx, error } = await supabase
         .from("personal_bucket_transactions")
         .insert({
           user_id: profile.id,
@@ -425,8 +454,19 @@ export function PersonalBucketBudget({
           amount: roundCents(amountNum),
           transaction_date: txDate,
           notes: txNotes.trim() || null,
-        });
+        })
+        .select("*")
+        .single();
       if (error) throw error;
+
+      if (createdTx) {
+        await syncBudgetTxToWallet(
+          supabase,
+          activeFamily?.id,
+          profile.id,
+          createdTx as PersonalBucketTransaction
+        );
+      }
 
       setTxOpen(false);
       showToast(t.mySpace.budget.disbursementSavedToast, "success");
@@ -513,7 +553,7 @@ export function PersonalBucketBudget({
     setApplyingRecurringId(item.id);
     try {
       const supabase = createClient();
-      const { error: txError } = await supabase
+      const { data: createdTx, error: txError } = await supabase
         .from("personal_bucket_transactions")
         .insert({
           user_id: profile.id,
@@ -522,7 +562,9 @@ export function PersonalBucketBudget({
           amount: roundCents(Number(item.amount)),
           transaction_date: todayDateInput(),
           recurring_expense_id: item.id,
-        });
+        })
+        .select("*")
+        .single();
       if (txError) throw txError;
 
       const { error: updateError } = await supabase
@@ -530,6 +572,15 @@ export function PersonalBucketBudget({
         .update({ last_paid_month: monthKey })
         .eq("id", item.id);
       if (updateError) throw updateError;
+
+      if (createdTx) {
+        await syncBudgetTxToWallet(
+          supabase,
+          activeFamily?.id,
+          profile.id,
+          createdTx as PersonalBucketTransaction
+        );
+      }
 
       showToast(t.mySpace.budget.recurringPaidToast, "success");
       await loadPersonalBudget();
@@ -558,9 +609,10 @@ export function PersonalBucketBudget({
         recurring_expense_id: bill.id,
       }));
 
-      const { error: txErr } = await supabase
+      const { data: createdTxs, error: txErr } = await supabase
         .from("personal_bucket_transactions")
-        .insert(txPayload);
+        .insert(txPayload)
+        .select("*");
       if (txErr) throw txErr;
 
       const { error: updErr } = await supabase
@@ -571,6 +623,17 @@ export function PersonalBucketBudget({
           dueAutoBills.map((b) => b.id)
         );
       if (updErr) throw updErr;
+
+      if (createdTxs) {
+        for (const row of createdTxs as PersonalBucketTransaction[]) {
+          await syncBudgetTxToWallet(
+            supabase,
+            activeFamily?.id,
+            profile.id,
+            row
+          );
+        }
+      }
 
       showToast(t.mySpace.budget.appliedAutoBillsToast, "success");
       await loadPersonalBudget();
@@ -591,6 +654,7 @@ export function PersonalBucketBudget({
       destructive: true,
     });
     if (!ok) return;
+    const existing = incomeEntries.find((entry) => entry.id === id);
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_income_entries")
@@ -599,6 +663,14 @@ export function PersonalBucketBudget({
     if (error) {
       showToast(error.message, "error");
       return;
+    }
+    if (existing) {
+      await syncDeleteBudgetIncomeFromWallet(
+        supabase,
+        activeFamily?.id,
+        profile.id,
+        existing
+      );
     }
     showToast(t.mySpace.budget.incomeDeletedToast, "success");
     await loadPersonalBudget();
@@ -611,6 +683,7 @@ export function PersonalBucketBudget({
       destructive: true,
     });
     if (!ok) return;
+    const existing = transactions.find((tx) => tx.id === id);
     const supabase = createClient();
     const { error } = await supabase
       .from("personal_bucket_transactions")
@@ -619,6 +692,14 @@ export function PersonalBucketBudget({
     if (error) {
       showToast(error.message, "error");
       return;
+    }
+    if (existing) {
+      await syncDeleteBudgetTxFromWallet(
+        supabase,
+        activeFamily?.id,
+        profile.id,
+        existing
+      );
     }
     showToast(t.mySpace.budget.disbursementDeletedToast, "success");
     await loadPersonalBudget();

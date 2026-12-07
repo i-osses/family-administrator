@@ -36,6 +36,10 @@ import {
   buildUnifiedBirthdays,
   formatBirthdayCountdown,
 } from "@/lib/birthdays";
+import {
+  autoRecoverLegacyBudgetToWallet,
+  getOrCreatePersonalWallet,
+} from "@/lib/walletSync";
 import type {
   BudgetEntry,
   CalendarEvent,
@@ -220,10 +224,45 @@ export default function DashboardOverviewPage() {
         );
         setMonthEntries((budgetRes.data as BudgetEntry[]) ?? []);
 
-        const kidW =
+        let kidW =
           (!("error" in kidWalletRes) || !kidWalletRes.error
             ? (kidWalletRes.data as KidWallet | null)
             : null) ?? null;
+
+        const incomes =
+          (incomeRes.data as Pick<
+            PersonalIncomeEntry,
+            "free_to_spend_amount"
+          >[]) ?? [];
+        const txs =
+          (txRes.data as Pick<PersonalBucketTransaction, "amount">[]) ?? [];
+
+        if (!kidW && (incomes.length > 0 || txs.length > 0)) {
+          kidW = await getOrCreatePersonalWallet(
+            supabase,
+            activeFamily.id,
+            profile.id
+          );
+        }
+
+        if (kidW && (incomes.length > 0 || txs.length > 0)) {
+          const { data: existingWTxs } = await supabase
+            .from("wallet_transactions")
+            .select("*")
+            .eq("wallet_id", kidW.id)
+            .limit(200);
+          const recovery = await autoRecoverLegacyBudgetToWallet(
+            supabase,
+            profile.id,
+            activeFamily.id,
+            kidW,
+            (existingWTxs as import("@/types/database").WalletTransaction[]) ??
+              []
+          );
+          kidW = recovery.wallet;
+        }
+
+        if (cancelled) return;
         setMyKidWallet(kidW);
         if (kidW) {
           const { data: activeLoansData } = await supabase
@@ -240,14 +279,6 @@ export default function DashboardOverviewPage() {
         } else {
           setMyActiveLoan(null);
         }
-
-        const incomes =
-          (incomeRes.data as Pick<
-            PersonalIncomeEntry,
-            "free_to_spend_amount"
-          >[]) ?? [];
-        const txs =
-          (txRes.data as Pick<PersonalBucketTransaction, "amount">[]) ?? [];
         const recs =
           (recurringRes.data as Pick<
             PersonalRecurringExpense,

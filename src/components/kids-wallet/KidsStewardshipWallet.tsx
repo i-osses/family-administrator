@@ -27,6 +27,16 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { extractMemberFirstName } from "@/lib/memberName";
 import {
+  autoRecoverLegacyBudgetToWallet,
+  getOrCreatePersonalWallet,
+  recomputeWalletBalancesFromLedger,
+  syncWalletIncomeToBudget,
+  syncWalletSettingsToBudget,
+  syncWalletSpendToBudget,
+  syncWalletTxDeleteFromBudget,
+  syncWalletTxEditToBudget,
+} from "@/lib/walletSync";
+import {
   addLoanPeriodToDate,
   calculateKidsIncomeSplit,
   calculateMiniLoanSimulation,
@@ -236,27 +246,31 @@ export function KidsStewardshipWallet({
     try {
       const supabase = createClient();
 
-      let { data: existingWallet } = await supabase
-        .from("kid_wallets")
-        .select("*")
-        .eq("household_id", activeFamily.id)
-        .eq("child_user_id", effectiveUserId)
-        .maybeSingle();
-
-      if (!existingWallet) {
-        const { data: createdWallet, error: createError } = await supabase
-          .from("kid_wallets")
-          .insert({
-            household_id: activeFamily.id,
-            child_user_id: effectiveUserId,
-          })
-          .select("*")
-          .single();
-
-        if (!createError && createdWallet) {
-          existingWallet = createdWallet;
-        }
-      }
+      const existingWallet =
+        effectiveUserId === profile.id
+          ? await getOrCreatePersonalWallet(
+              supabase,
+              activeFamily.id,
+              effectiveUserId
+            )
+          : await (async () => {
+              const { data: found } = await supabase
+                .from("kid_wallets")
+                .select("*")
+                .eq("household_id", activeFamily.id)
+                .eq("child_user_id", effectiveUserId)
+                .maybeSingle();
+              if (found) return found as KidWallet;
+              const { data: created } = await supabase
+                .from("kid_wallets")
+                .insert({
+                  household_id: activeFamily.id,
+                  child_user_id: effectiveUserId,
+                })
+                .select("*")
+                .single();
+              return (created as KidWallet | null) ?? null;
+            })();
 
       if (!existingWallet) {
         setWallet(null);
@@ -265,11 +279,10 @@ export function KidsStewardshipWallet({
         return;
       }
 
-      const normalized = normalizeWallet(
-        existingWallet as KidWallet,
+      let normalized = normalizeWallet(
+        existingWallet,
         moduleSettings.kids_loan_interest_rate ?? 10
       );
-      setWallet(normalized);
 
       const [txRes, loansRes] = await Promise.all([
         supabase
@@ -278,7 +291,7 @@ export function KidsStewardshipWallet({
           .eq("wallet_id", normalized.id)
           .order("transaction_date", { ascending: false })
           .order("created_at", { ascending: false })
-          .limit(30),
+          .limit(200),
         supabase
           .from("mini_loans")
           .select("*")
@@ -287,12 +300,45 @@ export function KidsStewardshipWallet({
           .order("created_at", { ascending: false }),
       ]);
 
-      setTransactions((txRes.data as WalletTransaction[]) ?? []);
+      let txList = (txRes.data as WalletTransaction[]) ?? [];
+
+      // Automatically recover & unify any historical personal budget income/expenses for the signed-in user
+      if (effectiveUserId === profile.id) {
+        const recovery = await autoRecoverLegacyBudgetToWallet(
+          supabase,
+          profile.id,
+          activeFamily.id,
+          normalized,
+          txList
+        );
+        normalized = normalizeWallet(
+          recovery.wallet,
+          moduleSettings.kids_loan_interest_rate ?? 10
+        );
+        if (recovery.imported) {
+          const { data: refreshedTxs } = await supabase
+            .from("wallet_transactions")
+            .select("*")
+            .eq("wallet_id", normalized.id)
+            .order("transaction_date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .limit(200);
+          txList = (refreshedTxs as WalletTransaction[]) ?? txList;
+        }
+      }
+
+      setWallet(normalized);
+      setTransactions(txList);
       setLoans((loansRes.data as MiniLoan[]) ?? []);
     } finally {
       setLoading(false);
     }
-  }, [activeFamily, effectiveUserId, moduleSettings.kids_loan_interest_rate]);
+  }, [
+    activeFamily,
+    effectiveUserId,
+    profile.id,
+    moduleSettings.kids_loan_interest_rate,
+  ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -466,6 +512,10 @@ export function KidsStewardshipWallet({
 
       if (error) throw error;
 
+      if (effectiveUserId === profile.id) {
+        await syncWalletSettingsToBudget(supabase, profile.id, tPct, cPct, sPct);
+      }
+
       setSettingsOpen(false);
       showToast(kw.settingsSavedToast, "success");
       await loadWalletData();
@@ -500,6 +550,7 @@ export function KidsStewardshipWallet({
 
     const totalBefore = getWalletTotal(wallet);
     const totalAfter = roundCents(totalBefore - parsed);
+    const txDate = spendDate || todayLocalDateInput();
 
     setSavingSpend(true);
     try {
@@ -525,24 +576,48 @@ export function KidsStewardshipWallet({
 
       if (walletError) throw walletError;
 
-      const { error: txError } = await supabase
+      // Mirror to personal_bucket_transactions for own wallet so Budget tab stays unified
+      const sourceBucketTxId =
+        effectiveUserId === profile.id
+          ? await syncWalletSpendToBudget(supabase, profile.id, {
+              walletBucket: spendBucket,
+              title: description,
+              amount: parsed,
+              transactionDate: txDate,
+            })
+          : null;
+
+      const baseTxPayload = {
+        wallet_id: wallet.id,
+        household_id: activeFamily.id,
+        type: "spend" as const,
+        bucket: spendBucket,
+        amount: parsed,
+        source_or_bucket: spendBucket,
+        item_description: description,
+        transaction_date: txDate,
+        tithing_delta: spendBucket === "tithing" ? -parsed : 0,
+        charity_delta: spendBucket === "charity" ? -parsed : 0,
+        savings_delta: 0,
+        spendable_delta: spendBucket === "spendable" ? -parsed : 0,
+        balance_before: totalBefore,
+        balance_after: totalAfter,
+      };
+
+      const insertPayload: Record<string, unknown> = sourceBucketTxId
+        ? { ...baseTxPayload, source_bucket_tx_id: sourceBucketTxId }
+        : baseTxPayload;
+
+      let { error: txError } = await supabase
         .from("wallet_transactions")
-        .insert({
-          wallet_id: wallet.id,
-          household_id: activeFamily.id,
-          type: "spend",
-          bucket: spendBucket,
-          amount: parsed,
-          source_or_bucket: spendBucket,
-          item_description: description,
-          transaction_date: spendDate || todayLocalDateInput(),
-          tithing_delta: spendBucket === "tithing" ? -parsed : 0,
-          charity_delta: spendBucket === "charity" ? -parsed : 0,
-          savings_delta: 0,
-          spendable_delta: spendBucket === "spendable" ? -parsed : 0,
-          balance_before: totalBefore,
-          balance_after: totalAfter,
-        });
+        .insert(insertPayload);
+
+      if (txError && (txError.code === "42703" || txError.code === "PGRST204")) {
+        const retry = await supabase
+          .from("wallet_transactions")
+          .insert(baseTxPayload);
+        txError = retry.error;
+      }
 
       if (txError) throw txError;
 
@@ -574,6 +649,7 @@ export function KidsStewardshipWallet({
     );
     const totalBefore = getWalletTotal(wallet);
     const totalAfter = roundCents(totalBefore + parsed);
+    const txDate = incomeDate || todayLocalDateInput();
 
     setSavingIncome(true);
     try {
@@ -593,24 +669,54 @@ export function KidsStewardshipWallet({
 
       if (walletError) throw walletError;
 
-      const { error: txError } = await supabase
+      // Mirror to personal_income_entries for own wallet so Budget tab stays unified
+      const sourceIncomeId =
+        effectiveUserId === profile.id
+          ? await syncWalletIncomeToBudget(supabase, profile.id, {
+              source: description,
+              amount: parsed,
+              tithingPct: wallet.tithing_pct,
+              charityPct: wallet.charity_pct,
+              savingsPct: wallet.savings_pct,
+              tithingAmount: split.tithing,
+              charityAmount: split.charity,
+              savingsAmount: split.savings,
+              spendableAmount: split.spendable,
+              entryDate: txDate,
+            })
+          : null;
+
+      const baseTxPayload = {
+        wallet_id: wallet.id,
+        household_id: activeFamily.id,
+        type: "income" as const,
+        bucket: "auto_split" as const,
+        amount: parsed,
+        source_or_bucket: incomeSource,
+        item_description: description,
+        transaction_date: txDate,
+        tithing_delta: split.tithing,
+        charity_delta: split.charity,
+        savings_delta: split.savings,
+        spendable_delta: split.spendable,
+        balance_before: totalBefore,
+        balance_after: totalAfter,
+      };
+
+      const insertPayload: Record<string, unknown> = sourceIncomeId
+        ? { ...baseTxPayload, source_income_id: sourceIncomeId }
+        : baseTxPayload;
+
+      let { error: txError } = await supabase
         .from("wallet_transactions")
-        .insert({
-          wallet_id: wallet.id,
-          household_id: activeFamily.id,
-          type: "income",
-          bucket: "auto_split",
-          amount: parsed,
-          source_or_bucket: incomeSource,
-          item_description: description,
-          transaction_date: incomeDate || todayLocalDateInput(),
-          tithing_delta: split.tithing,
-          charity_delta: split.charity,
-          savings_delta: split.savings,
-          spendable_delta: split.spendable,
-          balance_before: totalBefore,
-          balance_after: totalAfter,
-        });
+        .insert(insertPayload);
+
+      if (txError && (txError.code === "42703" || txError.code === "PGRST204")) {
+        const retry = await supabase
+          .from("wallet_transactions")
+          .insert(baseTxPayload);
+        txError = retry.error;
+      }
 
       if (txError) throw txError;
 
@@ -755,17 +861,29 @@ export function KidsStewardshipWallet({
   const handleSaveTxEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTxRow || !editTxDesc.trim()) return;
+    const nextDesc = editTxDesc.trim();
+    const nextDate = editTxDate || selectedTxRow.tx.transaction_date;
     setSavingTxEdit(true);
     try {
       const supabase = createClient();
       const { error } = await supabase
         .from("wallet_transactions")
         .update({
-          item_description: editTxDesc.trim(),
-          transaction_date: editTxDate || selectedTxRow.tx.transaction_date,
+          item_description: nextDesc,
+          transaction_date: nextDate,
         })
         .eq("id", selectedTxRow.tx.id);
       if (error) throw error;
+
+      if (effectiveUserId === profile.id) {
+        await syncWalletTxEditToBudget(
+          supabase,
+          profile.id,
+          selectedTxRow.tx,
+          nextDesc,
+          nextDate
+        );
+      }
 
       setSelectedTxRow(null);
       setEditingTx(false);
@@ -793,27 +911,6 @@ export function KidsStewardshipWallet({
     setDeletingTx(true);
     try {
       const supabase = createClient();
-      // Reverse exact bucket deltas cleanly on the wallet
-      const { error: walletError } = await supabase
-        .from("kid_wallets")
-        .update({
-          tithing_balance: roundCents(
-            wallet.tithing_balance - row.deltas.tithing
-          ),
-          charity_balance: roundCents(
-            wallet.charity_balance - row.deltas.charity
-          ),
-          savings_balance: roundCents(
-            wallet.savings_balance - row.deltas.savings
-          ),
-          spendable_balance: roundCents(
-            wallet.spendable_balance - row.deltas.spendable
-          ),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", wallet.id);
-
-      if (walletError) throw walletError;
 
       const { error: deleteError } = await supabase
         .from("wallet_transactions")
@@ -821,6 +918,12 @@ export function KidsStewardshipWallet({
         .eq("id", row.tx.id);
 
       if (deleteError) throw deleteError;
+
+      if (effectiveUserId === profile.id) {
+        await syncWalletTxDeleteFromBudget(supabase, profile.id, row.tx);
+      }
+
+      await recomputeWalletBalancesFromLedger(supabase, wallet);
 
       setSelectedTxRow(null);
       showToast(kw.receiptDeletedToast, "success");

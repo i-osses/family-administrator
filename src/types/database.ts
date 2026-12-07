@@ -381,7 +381,10 @@ export type WalletSpendBucket = "spendable" | "tithing" | "charity";
 
 export type WalletIncomeSource = "allowance" | "chores" | "gift" | "other";
 
-export type WalletSourceOrBucket = WalletSpendBucket | WalletIncomeSource;
+export type WalletSourceOrBucket =
+  | WalletSpendBucket
+  | "savings"
+  | WalletIncomeSource;
 
 export type MiniLoanStatus = "pending" | "active" | "paid" | "declined";
 
@@ -423,6 +426,8 @@ export interface WalletTransaction {
   spendable_delta?: number;
   balance_before?: number | null;
   balance_after?: number | null;
+  source_income_id?: string | null;
+  source_bucket_tx_id?: string | null;
   created_at: string;
 }
 

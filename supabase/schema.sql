@@ -1836,3 +1836,96 @@ CREATE POLICY "Family members can manage family birthdays"
   TO authenticated
   USING (public.is_family_member(family_id))
   WITH CHECK (public.is_family_member(family_id));
+
+
+-- ============================================================================
+-- SAFE DATA RECOVERY & UNIFICATION: PERSONAL BUCKET BUDGET <-> UNIFIED WALLET
+-- Strictly additive & idempotent. Never drops, truncates, or overwrites rows.
+-- ============================================================================
+
+ALTER TABLE public.wallet_transactions
+  ADD COLUMN IF NOT EXISTS source_income_id uuid REFERENCES public.personal_income_entries(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS source_bucket_tx_id uuid REFERENCES public.personal_bucket_transactions(id) ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_wallet_source_income
+  ON public.wallet_transactions (wallet_id, source_income_id)
+  WHERE source_income_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_wallet_source_bucket_tx
+  ON public.wallet_transactions (wallet_id, source_bucket_tx_id)
+  WHERE source_bucket_tx_id IS NOT NULL;
+
+DO $$
+DECLARE
+  v_constraint text;
+BEGIN
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.wallet_transactions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%source_or_bucket%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.wallet_transactions DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.wallet_transactions
+    ADD CONSTRAINT wallet_transactions_source_or_bucket_check
+    CHECK (
+      source_or_bucket IN (
+        'spendable',
+        'tithing',
+        'charity',
+        'savings',
+        'allowance',
+        'chores',
+        'gift',
+        'other'
+      )
+    );
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.personal_budget_settings'::regclass
+      AND contype = 'c'
+      AND (
+        pg_get_constraintdef(oid) ILIKE '%tithing_pct%'
+        OR pg_get_constraintdef(oid) ILIKE '%investment_pct%'
+        OR pg_get_constraintdef(oid) ILIKE '%savings_pct%'
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE public.personal_budget_settings DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.personal_budget_settings
+    ADD CONSTRAINT personal_budget_settings_pct_bounds_check
+    CHECK (
+      tithing_pct >= 0 AND tithing_pct <= 100
+      AND investment_pct >= 0 AND investment_pct <= 100
+      AND savings_pct >= 0 AND savings_pct <= 100
+      AND (tithing_pct + investment_pct + savings_pct) <= 100
+    );
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.personal_income_entries'::regclass
+      AND contype = 'c'
+      AND (
+        pg_get_constraintdef(oid) ILIKE '%tithing_pct%'
+        OR pg_get_constraintdef(oid) ILIKE '%investment_pct%'
+        OR pg_get_constraintdef(oid) ILIKE '%savings_pct%'
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE public.personal_income_entries DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.personal_income_entries
+    ADD CONSTRAINT personal_income_entries_pct_bounds_check
+    CHECK (
+      tithing_pct >= 0 AND tithing_pct <= 100
+      AND investment_pct >= 0 AND investment_pct <= 100
+      AND savings_pct >= 0 AND savings_pct <= 100
+    );
+END $$;
