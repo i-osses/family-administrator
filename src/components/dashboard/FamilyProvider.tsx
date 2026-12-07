@@ -101,6 +101,7 @@ interface RawMemberRow {
   user_id: string;
   role: FamilyRole;
   joined_at: string;
+  birthday?: string | null;
   profile: Profile | Profile[] | null;
 }
 
@@ -212,7 +213,7 @@ export function FamilyProvider({
         supabase
           .from("family_members")
           .select(
-            "id, family_id, user_id, role, joined_at, profile:profiles(id, email, full_name, avatar_url, preferred_language, created_at)"
+            "*, profile:profiles(id, email, full_name, avatar_url, preferred_language, created_at)"
           )
           .eq("family_id", activeFamilyId)
           .order("joined_at", { ascending: true }),
@@ -234,6 +235,7 @@ export function FamilyProvider({
           user_id: row.user_id,
           role: row.role,
           joined_at: row.joined_at,
+          birthday: row.birthday ?? null,
           profile: Array.isArray(row.profile)
             ? (row.profile[0] ?? null)
             : row.profile,

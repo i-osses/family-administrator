@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bell,
+  Cake,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
@@ -31,12 +33,32 @@ import {
   getMemberColor,
   resolveCategoryColor,
 } from "@/lib/constants";
+import {
+  buildUnifiedBirthdays,
+  getBirthdaysForYearRange,
+  type UnifiedBirthday,
+} from "@/lib/birthdays";
 import type {
   CalendarEvent,
+  CalendarEventKind,
   CalendarRecurrenceRule,
   CalendarVisibility,
+  FamilyBirthday,
   FamilyCalendarCategory,
 } from "@/types/database";
+
+// Mon–Sun display order mapped to JS Date.getDay() indices (0=Sun..6=Sat)
+const WEEKDAY_BUTTONS: { dayIndex: number; en: string; es: string }[] = [
+  { dayIndex: 1, en: "M", es: "L" },
+  { dayIndex: 2, en: "T", es: "M" },
+  { dayIndex: 3, en: "W", es: "X" },
+  { dayIndex: 4, en: "T", es: "J" },
+  { dayIndex: 5, en: "F", es: "V" },
+  { dayIndex: 6, en: "S", es: "S" },
+  { dayIndex: 0, en: "S", es: "D" },
+];
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
@@ -52,6 +74,14 @@ function toLocalDateTimeInput(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(
     date.getDate()
   )}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+function startOfLocalDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function startOfSundayWeek(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
 }
 
 interface CalendarOccurrence {
@@ -73,6 +103,7 @@ function expandEventsForRange(
     const baseEnd = new Date(event.end_time);
     const durationMs = Math.max(0, baseEnd.getTime() - baseStart.getTime());
     const rule: CalendarRecurrenceRule = event.recurrence_rule ?? "none";
+    const interval = Math.max(1, Math.floor(Number(event.recurrence_interval) || 1));
 
     if (rule === "none") {
       if (baseEnd >= rangeStart && baseStart <= rangeEnd) {
@@ -96,25 +127,22 @@ function expandEventsForRange(
 
     if (baseStart > hardEnd) continue;
 
-    const firstDay = new Date(
-      Math.max(
-        new Date(
-          baseStart.getFullYear(),
-          baseStart.getMonth(),
-          baseStart.getDate()
-        ).getTime(),
-        new Date(
-          rangeStart.getFullYear(),
-          rangeStart.getMonth(),
-          rangeStart.getDate()
-        ).getTime()
-      )
-    );
+    const baseDay = startOfLocalDay(baseStart);
+    const rangeStartDay = startOfLocalDay(rangeStart);
+    const firstDay = new Date(Math.max(baseDay.getTime(), rangeStartDay.getTime()));
 
     if (rule === "daily") {
-      const cursor = new Date(firstDay);
+      const diffDays = Math.round(
+        (firstDay.getTime() - baseDay.getTime()) / MS_PER_DAY
+      );
+      const steps = diffDays > 0 ? Math.ceil(diffDays / interval) : 0;
+      const cursor = new Date(
+        baseDay.getFullYear(),
+        baseDay.getMonth(),
+        baseDay.getDate() + steps * interval
+      );
       let guard = 0;
-      while (cursor <= hardEnd && guard < 90) {
+      while (cursor <= hardEnd && guard < 120) {
         const occStart = new Date(
           cursor.getFullYear(),
           cursor.getMonth(),
@@ -130,7 +158,7 @@ function expandEventsForRange(
             end: new Date(occStart.getTime() + durationMs),
           });
         }
-        cursor.setDate(cursor.getDate() + 1);
+        cursor.setDate(cursor.getDate() + interval);
         guard++;
       }
     } else if (rule === "weekly") {
@@ -139,24 +167,31 @@ function expandEventsForRange(
           ? new Set(event.recurrence_days)
           : new Set([baseStart.getDay()]);
 
+      const baseWeekSun = startOfSundayWeek(baseStart);
       const cursor = new Date(firstDay);
       let guard = 0;
-      while (cursor <= hardEnd && guard < 90) {
+      while (cursor <= hardEnd && guard < 120) {
         if (allowedDays.has(cursor.getDay())) {
-          const occStart = new Date(
-            cursor.getFullYear(),
-            cursor.getMonth(),
-            cursor.getDate(),
-            baseStart.getHours(),
-            baseStart.getMinutes()
+          const cursorWeekSun = startOfSundayWeek(cursor);
+          const weeksDiff = Math.round(
+            (cursorWeekSun.getTime() - baseWeekSun.getTime()) / (7 * MS_PER_DAY)
           );
-          if (occStart >= baseStart && occStart <= hardEnd) {
-            result.push({
-              occurrenceKey: `${event.id}_${toDateKey(occStart)}`,
-              event,
-              start: occStart,
-              end: new Date(occStart.getTime() + durationMs),
-            });
+          if (weeksDiff >= 0 && weeksDiff % interval === 0) {
+            const occStart = new Date(
+              cursor.getFullYear(),
+              cursor.getMonth(),
+              cursor.getDate(),
+              baseStart.getHours(),
+              baseStart.getMinutes()
+            );
+            if (occStart >= baseStart && occStart <= hardEnd) {
+              result.push({
+                occurrenceKey: `${event.id}_${toDateKey(occStart)}`,
+                event,
+                start: occStart,
+                end: new Date(occStart.getTime() + durationMs),
+              });
+            }
           }
         }
         cursor.setDate(cursor.getDate() + 1);
@@ -164,10 +199,17 @@ function expandEventsForRange(
       }
     } else if (rule === "monthly") {
       const targetDay = baseStart.getDate();
-      let cursorYear = firstDay.getFullYear();
-      let cursorMonth = firstDay.getMonth();
+      const baseMonthIdx = baseStart.getFullYear() * 12 + baseStart.getMonth();
+      const firstMonthIdx = firstDay.getFullYear() * 12 + firstDay.getMonth();
+      const steps =
+        firstMonthIdx > baseMonthIdx
+          ? Math.floor((firstMonthIdx - baseMonthIdx) / interval)
+          : 0;
+      let monthIdx = baseMonthIdx + steps * interval;
       let guard = 0;
-      while (guard < 6) {
+      while (guard < 12) {
+        const cursorYear = Math.floor(monthIdx / 12);
+        const cursorMonth = monthIdx % 12;
         const lastDayOfMonth = new Date(
           cursorYear,
           cursorMonth + 1,
@@ -190,11 +232,39 @@ function expandEventsForRange(
             end: new Date(occStart.getTime() + durationMs),
           });
         }
-        cursorMonth++;
-        if (cursorMonth > 11) {
-          cursorMonth = 0;
-          cursorYear++;
+        monthIdx += interval;
+        guard++;
+      }
+    } else if (rule === "yearly") {
+      const targetMonth = baseStart.getMonth();
+      const targetDay = baseStart.getDate();
+      const baseYear = baseStart.getFullYear();
+      const firstYear = firstDay.getFullYear();
+      const steps =
+        firstYear > baseYear
+          ? Math.floor((firstYear - baseYear) / interval)
+          : 0;
+      let yr = baseYear + steps * interval;
+      let guard = 0;
+      while (guard < 6) {
+        const lastDay = new Date(yr, targetMonth + 1, 0).getDate();
+        const occStart = new Date(
+          yr,
+          targetMonth,
+          Math.min(targetDay, lastDay),
+          baseStart.getHours(),
+          baseStart.getMinutes()
+        );
+        if (occStart > hardEnd) break;
+        if (occStart >= baseStart && occStart >= rangeStart) {
+          result.push({
+            occurrenceKey: `${event.id}_${toDateKey(occStart)}`,
+            event,
+            start: occStart,
+            end: new Date(occStart.getTime() + durationMs),
+          });
         }
+        yr += interval;
         guard++;
       }
     }
@@ -226,11 +296,13 @@ export default function CalendarPage() {
 
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [categories, setCategories] = useState<FamilyCalendarCategory[]>([]);
+  const [customBirthdays, setCustomBirthdays] = useState<FamilyBirthday[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
 
-  // Event Modal state
+  // Event / Reminder Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [eventKind, setEventKind] = useState<CalendarEventKind>("event");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [startTime, setStartTime] = useState("");
@@ -239,7 +311,12 @@ export default function CalendarPage() {
   const [visibility, setVisibility] = useState<CalendarVisibility>("family");
   const [recurrenceRule, setRecurrenceRule] =
     useState<CalendarRecurrenceRule>("none");
+  const [recurrenceInterval, setRecurrenceInterval] = useState<string>("1");
   const [recurrenceDays, setRecurrenceDays] = useState<number[]>([]);
+  const [recurrenceEndMode, setRecurrenceEndMode] = useState<
+    "never" | "on_date"
+  >("never");
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState<string>("");
   const [shareToFeed, setShareToFeed] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -273,13 +350,14 @@ export default function CalendarPage() {
     if (!activeFamily) {
       setEvents([]);
       setCategories([]);
+      setCustomBirthdays([]);
       return;
     }
 
     setLoadingEvents(true);
     try {
       const supabase = createClient();
-      const [eventsRes, catsRes] = await Promise.all([
+      const [eventsRes, catsRes, bdaysRes] = await Promise.all([
         supabase
           .from("calendar_events")
           .select("*")
@@ -291,6 +369,11 @@ export default function CalendarPage() {
           .select("*")
           .eq("family_id", activeFamily.id)
           .order("name", { ascending: true }),
+        supabase
+          .from("family_birthdays")
+          .select("*")
+          .eq("family_id", activeFamily.id)
+          .order("full_name", { ascending: true }),
       ]);
 
       if (!eventsRes.error) {
@@ -298,6 +381,9 @@ export default function CalendarPage() {
       }
       if (!catsRes.error) {
         setCategories((catsRes.data as FamilyCalendarCategory[]) ?? []);
+      }
+      if (!bdaysRes.error) {
+        setCustomBirthdays((bdaysRes.data as FamilyBirthday[]) ?? []);
       }
     } finally {
       setLoadingEvents(false);
@@ -346,6 +432,30 @@ export default function CalendarPage() {
       ),
     [members, t.common.unknownMember]
   );
+
+  // Synced annual family birthdays (registered members + non-login children/relatives)
+  const unifiedBirthdays = useMemo(
+    () => buildUnifiedBirthdays(members, customBirthdays),
+    [members, customBirthdays]
+  );
+
+  const birthdaysByDay = useMemo(() => {
+    const map = new Map<
+      string,
+      { birthday: UnifiedBirthday; turningAge: number }[]
+    >();
+    const items = getBirthdaysForYearRange(
+      unifiedBirthdays,
+      rangeBounds.start,
+      rangeBounds.end
+    );
+    for (const item of items) {
+      const list = map.get(item.dateKey) ?? [];
+      list.push({ birthday: item.birthday, turningAge: item.turningAge });
+      map.set(item.dateKey, list);
+    }
+    return map;
+  }, [unifiedBirthdays, rangeBounds.start, rangeBounds.end]);
 
   // Expand recurring events across displayed month grid range
   const expandedOccurrences = useMemo(() => {
@@ -458,11 +568,15 @@ export default function CalendarPage() {
   const openCreateModal = useCallback(
     (dateKey?: string) => {
       setEditingEvent(null);
+      setEventKind("event");
       setTitle("");
       setDescription("");
       setCategory(categories[0]?.name ?? "Family");
       setVisibility("family");
       setRecurrenceRule("none");
+      setRecurrenceInterval("1");
+      setRecurrenceEndMode("never");
+      setRecurrenceEndDate("");
       setShareToFeed(false);
 
       const baseDate = dateKey
@@ -502,6 +616,7 @@ export default function CalendarPage() {
 
   const openEditModal = (event: CalendarEvent) => {
     setEditingEvent(event);
+    setEventKind(event.event_kind === "reminder" ? "reminder" : "event");
     setTitle(event.title);
     setDescription(event.description ?? "");
     const startDate = new Date(event.start_time);
@@ -510,11 +625,19 @@ export default function CalendarPage() {
     setCategory(event.category);
     setVisibility(event.visibility ?? "family");
     setRecurrenceRule(event.recurrence_rule ?? "none");
+    setRecurrenceInterval(String(Math.max(1, Number(event.recurrence_interval) || 1)));
     setRecurrenceDays(
       event.recurrence_days && event.recurrence_days.length > 0
         ? event.recurrence_days
         : [startDate.getDay()]
     );
+    if (event.recurrence_end_date) {
+      setRecurrenceEndMode("on_date");
+      setRecurrenceEndDate(event.recurrence_end_date);
+    } else {
+      setRecurrenceEndMode("never");
+      setRecurrenceEndDate("");
+    }
     setShareToFeed(false);
     setModalOpen(true);
   };
@@ -527,6 +650,44 @@ export default function CalendarPage() {
       }
       return [...prev, dayIndex].sort((a, b) => a - b);
     });
+  };
+
+  const formatRepeatSummary = (ev: CalendarEvent): string | null => {
+    const rule = ev.recurrence_rule ?? "none";
+    if (rule === "none") return null;
+    const n = Math.max(1, Number(ev.recurrence_interval) || 1);
+    if (language === "es") {
+      if (n === 1) {
+        if (rule === "daily") return "Diario";
+        if (rule === "weekly") return "Semanal";
+        if (rule === "monthly") return "Mensual";
+        return "Anual";
+      }
+      const unitEs =
+        rule === "daily"
+          ? "días"
+          : rule === "weekly"
+            ? "semanas"
+            : rule === "monthly"
+              ? "meses"
+              : "años";
+      return `Cada ${n} ${unitEs}`;
+    }
+    if (n === 1) {
+      if (rule === "daily") return "Daily";
+      if (rule === "weekly") return "Weekly";
+      if (rule === "monthly") return "Monthly";
+      return "Yearly";
+    }
+    const unitEn =
+      rule === "daily"
+        ? "days"
+        : rule === "weekly"
+          ? "weeks"
+          : rule === "monthly"
+            ? "months"
+            : "years";
+    return `Every ${n} ${unitEn}`;
   };
 
   const handleSaveEvent = async (e: React.FormEvent) => {
@@ -544,10 +705,21 @@ export default function CalendarPage() {
       categoryColorMap.get(category.toLowerCase()) ??
       resolveCategoryColor(category);
 
+    const parsedInterval = Math.min(
+      99,
+      Math.max(1, Math.floor(Number(recurrenceInterval) || 1))
+    );
+    const resolvedEndDate =
+      recurrenceRule !== "none" &&
+      recurrenceEndMode === "on_date" &&
+      recurrenceEndDate
+        ? recurrenceEndDate
+        : null;
+
     setSaving(true);
     try {
       const supabase = createClient();
-      const payload = {
+      const basePayload = {
         family_id: activeFamily.id,
         title: title.trim(),
         description: description.trim() || null,
@@ -557,27 +729,58 @@ export default function CalendarPage() {
         category_color: chosenColor,
         visibility,
         recurrence_rule: recurrenceRule,
-        recurrence_days:
-          recurrenceRule === "weekly" ? recurrenceDays : [],
+        recurrence_days: recurrenceRule === "weekly" ? recurrenceDays : [],
+        recurrence_end_date: resolvedEndDate,
         assigned_to: null,
+      };
+      const extendedPayload = {
+        ...basePayload,
+        recurrence_interval: recurrenceRule === "none" ? 1 : parsedInterval,
+        event_kind: eventKind,
       };
 
       if (editingEvent) {
-        const { error } = await supabase
+        let { error } = await supabase
           .from("calendar_events")
-          .update(payload)
+          .update(extendedPayload)
           .eq("id", editingEvent.id);
+        if (error && (error.code === "42703" || error.code === "PGRST204")) {
+          const retry = await supabase
+            .from("calendar_events")
+            .update({
+              ...basePayload,
+              recurrence_rule:
+                recurrenceRule === "yearly" ? "monthly" : recurrenceRule,
+            })
+            .eq("id", editingEvent.id);
+          error = retry.error;
+        }
         if (error) throw error;
         showToast(t.calendar.eventUpdatedToast, "success");
       } else {
-        const { data: createdEvent, error } = await supabase
+        let { data: createdEvent, error } = await supabase
           .from("calendar_events")
           .insert({
-            ...payload,
+            ...extendedPayload,
             created_by: profile.id,
           })
           .select("id")
           .single();
+
+        if (error && (error.code === "42703" || error.code === "PGRST204")) {
+          const retry = await supabase
+            .from("calendar_events")
+            .insert({
+              ...basePayload,
+              recurrence_rule:
+                recurrenceRule === "yearly" ? "monthly" : recurrenceRule,
+              created_by: profile.id,
+            })
+            .select("id")
+            .single();
+          createdEvent = retry.data;
+          error = retry.error;
+        }
         if (error) throw error;
 
         if (shareToFeed && visibility === "family" && createdEvent) {
@@ -698,6 +901,7 @@ export default function CalendarPage() {
 
   const todayKey = toDateKey(today);
   const selectedDayOccurrences = occurrencesByDay.get(selectedDayKey) ?? [];
+  const selectedDayBirthdays = birthdaysByDay.get(selectedDayKey) ?? [];
 
   const availableCategoryNames = useMemo(() => {
     if (categories.length > 0) {
@@ -903,6 +1107,7 @@ export default function CalendarPage() {
                 <div className="grid grid-cols-7 gap-1">
                   {weekStripDays.map((day, idx) => {
                     const dayItems = occurrencesByDay.get(day.key) ?? [];
+                    const dayBdays = birthdaysByDay.get(day.key) ?? [];
                     const isToday = day.key === todayKey;
                     const isSelected = day.key === selectedDayKey;
 
@@ -930,7 +1135,18 @@ export default function CalendarPage() {
                           {day.date.getDate()}
                         </span>
                         <div className="mt-1 flex h-1.5 items-center justify-center gap-0.5">
-                          {dayItems.slice(0, 3).map((occ) => (
+                          {dayBdays.length > 0 && (
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{
+                                backgroundColor: isSelected
+                                  ? "#FDE68A"
+                                  : "#D99B26",
+                              }}
+                              title={dayBdays.map((b) => b.birthday.name).join(", ")}
+                            />
+                          )}
+                          {dayItems.slice(0, dayBdays.length > 0 ? 2 : 3).map((occ) => (
                             <span
                               key={occ.occurrenceKey}
                               className="h-1.5 w-1.5 rounded-full"
@@ -1027,6 +1243,7 @@ export default function CalendarPage() {
                 <div className="grid grid-cols-7 divide-x divide-y divide-[#EFEAE2]">
                   {calendarDays.map((day) => {
                     const dayItems = occurrencesByDay.get(day.key) ?? [];
+                    const dayBdays = birthdaysByDay.get(day.key) ?? [];
                     const isToday = day.key === todayKey;
                     const isSelected = day.key === selectedDayKey;
 
@@ -1055,39 +1272,54 @@ export default function CalendarPage() {
                           {day.date.getDate()}
                         </span>
 
-                        {dayItems.length > 0 && (
+                        {(dayItems.length > 0 || dayBdays.length > 0) && (
                           <div className="mt-1 flex flex-wrap justify-center gap-0.5 sm:hidden">
-                            {dayItems.slice(0, 3).map((occ) => (
-                              <span
-                                key={occ.occurrenceKey}
-                                className="h-1.5 w-1.5 rounded-full"
-                                style={{
-                                  backgroundColor: getMemberColor(
-                                    occ.event.assigned_to ||
-                                      occ.event.created_by,
-                                    orderedMemberIds
-                                  ),
-                                }}
-                              />
-                            ))}
+                            {dayBdays.length > 0 && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#D99B26]" />
+                            )}
+                            {dayItems
+                              .slice(0, dayBdays.length > 0 ? 2 : 3)
+                              .map((occ) => (
+                                <span
+                                  key={occ.occurrenceKey}
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{
+                                    backgroundColor: getMemberColor(
+                                      occ.event.assigned_to ||
+                                        occ.event.created_by,
+                                      orderedMemberIds
+                                    ),
+                                  }}
+                                />
+                              ))}
                           </div>
                         )}
 
                         <div className="mt-1 hidden w-full space-y-0.5 sm:block">
-                          {dayItems.slice(0, 2).map((occ) => (
+                          {dayBdays.slice(0, 1).map((b) => (
                             <div
-                              key={occ.occurrenceKey}
-                              className="truncate rounded border-l-2 bg-[#FAF8F5] px-1 py-0.5 text-[10px] font-medium text-[#1A1816]"
-                              style={{
-                                borderLeftColor: getEventColor(occ.event),
-                              }}
+                              key={b.birthday.id}
+                              className="truncate rounded border-l-2 border-[#D99B26] bg-[#FAF4E6] px-1 py-0.5 text-[10px] font-semibold text-[#855F1C]"
                             >
-                              {occ.event.title}
+                              {b.birthday.name}
                             </div>
                           ))}
-                          {dayItems.length > 2 && (
+                          {dayItems
+                            .slice(0, dayBdays.length > 0 ? 1 : 2)
+                            .map((occ) => (
+                              <div
+                                key={occ.occurrenceKey}
+                                className="truncate rounded border-l-2 bg-[#FAF8F5] px-1 py-0.5 text-[10px] font-medium text-[#1A1816]"
+                                style={{
+                                  borderLeftColor: getEventColor(occ.event),
+                                }}
+                              >
+                                {occ.event.title}
+                              </div>
+                            ))}
+                          {dayItems.length + dayBdays.length > 2 && (
                             <p className="px-1 text-[10px] font-semibold text-[#6B655E]">
-                              +{dayItems.length - 2}
+                              +{dayItems.length + dayBdays.length - 2}
                             </p>
                           )}
                         </div>
@@ -1126,7 +1358,8 @@ export default function CalendarPage() {
             </div>
 
             <div className="mt-2.5 flex-1">
-              {selectedDayOccurrences.length === 0 ? (
+              {selectedDayOccurrences.length === 0 &&
+              selectedDayBirthdays.length === 0 ? (
                 <EmptyState
                   compact
                   tone="neutral"
@@ -1135,6 +1368,43 @@ export default function CalendarPage() {
                 />
               ) : (
                 <ul className="space-y-2">
+                  {/* Annual Family Birthday Celebrations */}
+                  {selectedDayBirthdays.map((b) => (
+                    <li
+                      key={b.birthday.id}
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-[#B27E22]/30 border-l-4 border-l-[#D99B26] bg-[#FAF4E6]/80 p-2.5 sm:p-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-[#B27E22] ring-1 ring-[#B27E22]/25">
+                          <Cake className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-bold text-[#1A1816]">
+                            {language === "es"
+                              ? `Cumpleaños de ${b.birthday.name}`
+                              : `${b.birthday.name}'s Birthday`}
+                          </h3>
+                          <p className="text-[11px] font-medium text-[#855F1C]">
+                            {b.turningAge > 0
+                              ? language === "es"
+                                ? `Cumple ${b.turningAge} años`
+                                : `Turns ${b.turningAge}`
+                              : language === "es"
+                                ? "Cumpleaños familiar"
+                                : "Family birthday"}
+                            {b.birthday.relationship
+                              ? ` · ${b.birthday.relationship}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#855F1C] ring-1 ring-[#B27E22]/25">
+                        {language === "es" ? "Anual" : "Annual"}
+                      </span>
+                    </li>
+                  ))}
+
+                  {/* Scheduled Events & Custom Recurring Reminders */}
                   {selectedDayOccurrences.map((occ) => {
                     const ev = occ.event;
                     const catColor = getEventColor(ev);
@@ -1147,7 +1417,8 @@ export default function CalendarPage() {
                       ? memberMap.get(memberId)
                       : null;
                     const isPrivate = ev.visibility === "private";
-                    const rule = ev.recurrence_rule ?? "none";
+                    const isReminder = ev.event_kind === "reminder";
+                    const repeatSummary = formatRepeatSummary(ev);
 
                     return (
                       <li
@@ -1157,20 +1428,18 @@ export default function CalendarPage() {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: memberDotColor }}
-                              title={memberInfo?.name}
-                            />
+                            {isReminder ? (
+                              <Bell className="h-3.5 w-3.5 shrink-0 text-[#B27E22]" />
+                            ) : (
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: memberDotColor }}
+                                title={memberInfo?.name}
+                              />
+                            )}
                             <h3 className="truncate text-sm font-bold text-[#1A1816]">
                               {ev.title}
                             </h3>
-                            {rule !== "none" && (
-                              <Repeat
-                                className="h-3.5 w-3.5 shrink-0 text-[#2C4C3B]"
-                                aria-label={tv.calendarExt.repeatsBadge[rule]}
-                              />
-                            )}
                             {isPrivate && (
                               <Lock className="h-3 w-3 shrink-0 text-[#C45D3E]" />
                             )}
@@ -1185,6 +1454,12 @@ export default function CalendarPage() {
                             <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-[#524D47] ring-1 ring-black/[0.06]">
                               {ev.category}
                             </span>
+                            {repeatSummary && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2ED] px-2 py-0.5 text-[10px] font-semibold text-[#1F3A2C]">
+                                <Repeat className="h-2.5 w-2.5" />
+                                {repeatSummary}
+                              </span>
+                            )}
                           </div>
 
                           {ev.description && (
@@ -1222,16 +1497,52 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {/* Zero-Scroll Compact Create / Edit Event Modal */}
+      {/* Full-Screen Mobile Create / Edit Event & Reminder Modal */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingEvent ? t.calendar.editEvent : t.calendar.newEvent}
+        title={
+          editingEvent
+            ? language === "es"
+              ? "Editar evento / recordatorio"
+              : "Edit Event / Reminder"
+            : language === "es"
+              ? "Nuevo evento / recordatorio"
+              : "New Event / Reminder"
+        }
       >
         <form
           onSubmit={handleSaveEvent}
-          className="box-border w-full max-w-full min-w-0 space-y-2.5"
+          className="box-border w-full max-w-full min-w-0 space-y-3"
         >
+          {/* Kind Switcher: Event vs. Reminder */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFECE6] p-1">
+            <button
+              type="button"
+              onClick={() => setEventKind("event")}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                eventKind === "event"
+                  ? "bg-white text-[#234738] shadow-xs"
+                  : "text-[#6B655E]"
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>{language === "es" ? "Evento" : "Event"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEventKind("reminder")}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                eventKind === "reminder"
+                  ? "bg-white text-[#855F1C] shadow-xs"
+                  : "text-[#6B655E]"
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span>{language === "es" ? "Recordatorio" : "Reminder"}</span>
+            </button>
+          </div>
+
           {/* Title */}
           <div className="min-w-0">
             <input
@@ -1240,9 +1551,15 @@ export default function CalendarPage() {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder={t.calendar.eventTitlePlaceholder}
+              placeholder={
+                eventKind === "reminder"
+                  ? language === "es"
+                    ? "ej., Pagar electricidad, Sacar basura..."
+                    : "e.g., Pay electric bill, Take out trash..."
+                  : t.calendar.eventTitlePlaceholder
+              }
               aria-label={t.calendar.eventTitleLabel}
-              className="input-base py-2"
+              className="input-base py-2.5"
             />
           </div>
 
@@ -1295,7 +1612,7 @@ export default function CalendarPage() {
                 + {tv.calendarExt.manageCategories}
               </button>
             </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
               {availableCategoryNames.map((cat) => {
                 const selected =
                   category.toLowerCase() === cat.name.toLowerCase();
@@ -1307,7 +1624,7 @@ export default function CalendarPage() {
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
                       selected
                         ? "border-[#1C1917] bg-[#1C1917] text-white"
-                        : "border-[#E7E1D8] bg-[#FAF8F5] text-[#57534E]"
+                        : "border-[#E7E1D8] bg-white text-[#57534E]"
                     }`}
                   >
                     <span
@@ -1336,7 +1653,7 @@ export default function CalendarPage() {
                 required
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
-                className="input-base w-full min-w-0 max-w-full box-border py-1.5"
+                className="input-base w-full min-w-0 max-w-full box-border py-2"
               />
             </div>
             <div className="min-w-0">
@@ -1352,54 +1669,180 @@ export default function CalendarPage() {
                 required
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
-                className="input-base w-full min-w-0 max-w-full box-border py-1.5"
+                className="input-base w-full min-w-0 max-w-full box-border py-2"
               />
             </div>
           </div>
 
-          {/* Repeat Rule Pill Selector */}
-          <div className="min-w-0">
-            <span className="mb-1 block text-[11px] font-semibold text-[#57534E]">
-              {tv.calendarExt.repeatLabel}
-            </span>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {(
-                ["none", "daily", "weekly", "monthly"] as CalendarRecurrenceRule[]
-              ).map((rule) => (
+          {/* Custom Recurrence Controls (Repeat Every [N] [Days | Weeks | Months | Years] + Days of Week + End Date) */}
+          <div className="min-w-0 rounded-2xl border border-black/[0.07] bg-white p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1A1816]">
+                <Repeat className="h-3.5 w-3.5 text-[#2C4C3B]" />
+                {tv.calendarExt.repeatLabel}
+              </span>
+              <div className="inline-flex rounded-lg bg-[#F4F0EA] p-0.5">
                 <button
-                  key={rule}
                   type="button"
-                  onClick={() => setRecurrenceRule(rule)}
-                  className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    recurrenceRule === rule
-                      ? "border-[#2D5A47] bg-[#E9F2EE] text-[#234738]"
-                      : "border-[#E7E1D8] bg-white text-[#57534E]"
+                  onClick={() => setRecurrenceRule("none")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    recurrenceRule === "none"
+                      ? "bg-white text-[#1A1816] shadow-2xs"
+                      : "text-[#6B655E]"
                   }`}
                 >
-                  {tv.calendarExt.repeatsBadge[rule]}
+                  {language === "es" ? "No repetir" : "Does not repeat"}
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (recurrenceRule === "none") {
+                      setRecurrenceRule("weekly");
+                    }
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    recurrenceRule !== "none"
+                      ? "bg-[#2C4C3B] text-white shadow-2xs"
+                      : "text-[#6B655E]"
+                  }`}
+                >
+                  {language === "es" ? "Repetir cada..." : "Repeat Every"}
+                </button>
+              </div>
             </div>
 
-            {recurrenceRule === "weekly" && (
-              <div className="mt-2 flex items-center justify-between gap-1">
-                {tv.calendarExt.weekdayLetters.map((letter, idx) => {
-                  const selected = recurrenceDays.includes(idx);
-                  return (
-                    <button
-                      key={`${letter}-${idx}`}
-                      type="button"
-                      onClick={() => toggleWeekday(idx)}
-                      className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition cursor-pointer ${
-                        selected
-                          ? "bg-[#2D5A47] text-white"
-                          : "bg-[#F4F0EA] text-[#57534E]"
-                      }`}
-                    >
-                      {letter}
-                    </button>
-                  );
-                })}
+            {recurrenceRule !== "none" && (
+              <div className="mt-2.5 space-y-2.5 border-t border-black/[0.06] pt-2.5">
+                {/* Repeat Every [N] [Days | Weeks | Months | Years] */}
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-xs font-semibold text-[#524D47]">
+                    {language === "es" ? "Cada" : "Every"}
+                  </span>
+                  <input
+                    id="recurrence-interval-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={99}
+                    value={recurrenceInterval}
+                    onChange={(e) => setRecurrenceInterval(e.target.value)}
+                    aria-label={language === "es" ? "Intervalo" : "Interval"}
+                    className="input-base w-16 shrink-0 py-1.5 text-center font-semibold tabular-nums"
+                  />
+                  <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
+                    {(
+                      [
+                        {
+                          rule: "daily" as const,
+                          en: "Days",
+                          es: "Días",
+                        },
+                        {
+                          rule: "weekly" as const,
+                          en: "Weeks",
+                          es: "Sem.",
+                        },
+                        {
+                          rule: "monthly" as const,
+                          en: "Months",
+                          es: "Meses",
+                        },
+                        {
+                          rule: "yearly" as const,
+                          en: "Years",
+                          es: "Años",
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.rule}
+                        type="button"
+                        onClick={() => setRecurrenceRule(opt.rule)}
+                        className={`rounded-lg border py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                          recurrenceRule === opt.rule
+                            ? "border-[#2C4C3B] bg-[#EAF2ED] text-[#1F3A2C]"
+                            : "border-black/[0.08] bg-[#FAF8F5] text-[#524D47]"
+                        }`}
+                      >
+                        {language === "es" ? opt.es : opt.en}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Days of Week (M T W T F S S) when repeating weekly */}
+                {recurrenceRule === "weekly" && (
+                  <div>
+                    <span className="mb-1 block text-[11px] font-semibold text-[#57534E]">
+                      {language === "es" ? "Días de la semana" : "Days of Week"}
+                    </span>
+                    <div className="flex items-center justify-between gap-1">
+                      {WEEKDAY_BUTTONS.map((btn) => {
+                        const selected = recurrenceDays.includes(btn.dayIndex);
+                        return (
+                          <button
+                            key={btn.dayIndex}
+                            type="button"
+                            onClick={() => toggleWeekday(btn.dayIndex)}
+                            className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold transition cursor-pointer ${
+                              selected
+                                ? "bg-[#2C4C3B] text-white"
+                                : "bg-[#F4F0EA] text-[#57534E]"
+                            }`}
+                          >
+                            {language === "es" ? btn.es : btn.en}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* End Date / Never */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#57534E]">
+                      {language === "es" ? "Finaliza" : "Ends"}
+                    </span>
+                    <div className="inline-flex rounded-lg bg-[#F4F0EA] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecurrenceEndMode("never");
+                          setRecurrenceEndDate("");
+                        }}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                          recurrenceEndMode === "never"
+                            ? "bg-white text-[#1A1816] shadow-2xs"
+                            : "text-[#6B655E]"
+                        }`}
+                      >
+                        {language === "es" ? "Nunca" : "Never"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecurrenceEndMode("on_date")}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                          recurrenceEndMode === "on_date"
+                            ? "bg-white text-[#1A1816] shadow-2xs"
+                            : "text-[#6B655E]"
+                        }`}
+                      >
+                        {language === "es" ? "En fecha" : "On Date"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {recurrenceEndMode === "on_date" && (
+                    <input
+                      id="recurrence-end-date-input"
+                      type="date"
+                      value={recurrenceEndDate}
+                      onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                      className="input-base w-full max-w-full box-border py-2"
+                    />
+                  )}
+                </div>
               </div>
             )}
           </div>

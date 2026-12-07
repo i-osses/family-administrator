@@ -5,11 +5,13 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
+  Bell,
+  Cake,
   CalendarDays,
   CheckSquare,
   Clock,
   Landmark,
-  Lock,
+  Minus,
   PlayCircle,
   Plus,
   Sparkles,
@@ -30,9 +32,14 @@ import {
   getMemberColor,
   resolveCategoryColor,
 } from "@/lib/constants";
+import {
+  buildUnifiedBirthdays,
+  formatBirthdayCountdown,
+} from "@/lib/birthdays";
 import type {
   BudgetEntry,
   CalendarEvent,
+  FamilyBirthday,
   FamilyFeedPost,
   FamilyGoal,
   KidWallet,
@@ -64,6 +71,7 @@ export default function DashboardOverviewPage() {
 
   const [loadingData, setLoadingData] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState<CalendarEvent[]>([]);
+  const [customBirthdays, setCustomBirthdays] = useState<FamilyBirthday[]>([]);
   const [latestPost, setLatestPost] = useState<FamilyFeedPost | null>(null);
   const [activeGoal, setActiveGoal] = useState<FamilyGoal | null>(null);
   const [activeGoalCount, setActiveGoalCount] = useState<number>(0);
@@ -80,6 +88,7 @@ export default function DashboardOverviewPage() {
 
       if (!activeFamily) {
         setUpcomingEvents([]);
+        setCustomBirthdays([]);
         setLatestPost(null);
         setActiveGoal(null);
         setActiveGoalCount(0);
@@ -118,6 +127,7 @@ export default function DashboardOverviewPage() {
 
         const [
           eventsRes,
+          birthdaysRes,
           feedRes,
           goalsRes,
           goalPostsRes,
@@ -136,6 +146,10 @@ export default function DashboardOverviewPage() {
                 .order("start_time", { ascending: true })
                 .limit(6)
             : Promise.resolve({ data: [] }),
+          supabase
+            .from("family_birthdays")
+            .select("*")
+            .eq("family_id", activeFamily.id),
           moduleSettings.show_family_feed
             ? supabase
                 .from("family_feed_posts")
@@ -177,19 +191,20 @@ export default function DashboardOverviewPage() {
                 .gte("entry_date", startOfMonth)
                 .lte("entry_date", endOfMonth)
             : Promise.resolve({ data: [] }),
-          moduleSettings.kids_wallet_enabled && activeFamily.role === "member"
-            ? supabase
-                .from("kid_wallets")
-                .select("*")
-                .eq("household_id", activeFamily.id)
-                .eq("child_user_id", profile.id)
-                .maybeSingle()
-            : Promise.resolve({ data: null }),
+          supabase
+            .from("kid_wallets")
+            .select("*")
+            .eq("household_id", activeFamily.id)
+            .eq("child_user_id", profile.id)
+            .maybeSingle(),
         ]);
 
         if (cancelled) return;
 
         setUpcomingEvents((eventsRes.data as CalendarEvent[]) ?? []);
+        if (!("error" in birthdaysRes) || !birthdaysRes.error) {
+          setCustomBirthdays((birthdaysRes.data as FamilyBirthday[]) ?? []);
+        }
         const posts = (feedRes.data as FamilyFeedPost[]) ?? [];
         setLatestPost(posts[0] ?? null);
         const goals = (goalsRes.data as FamilyGoal[]) ?? [];
@@ -205,9 +220,12 @@ export default function DashboardOverviewPage() {
         );
         setMonthEntries((budgetRes.data as BudgetEntry[]) ?? []);
 
-        const kidW = (kidWalletRes.data as KidWallet | null) ?? null;
+        const kidW =
+          (!("error" in kidWalletRes) || !kidWalletRes.error
+            ? (kidWalletRes.data as KidWallet | null)
+            : null) ?? null;
         setMyKidWallet(kidW);
-        if (kidW && moduleSettings.kids_wallet_enabled) {
+        if (kidW) {
           const { data: activeLoansData } = await supabase
             .from("mini_loans")
             .select("*")
@@ -289,6 +307,14 @@ export default function DashboardOverviewPage() {
     [members, t.common.unknownMember]
   );
 
+  const upcomingBirthdaysSoon = useMemo(
+    () =>
+      buildUnifiedBirthdays(members, customBirthdays)
+        .filter((b) => b.daysUntil <= 14)
+        .slice(0, 3),
+    [members, customBirthdays]
+  );
+
   if (loadingFamilies) {
     return (
       <div className="space-y-2.5">
@@ -317,6 +343,19 @@ export default function DashboardOverviewPage() {
     3
   );
   const showingTodayOnly = todaysEvents.length > 0;
+
+  const myWalletTotal = myKidWallet
+    ? Math.round(
+        ((Number(myKidWallet.tithing_balance) || 0) +
+          (Number(myKidWallet.charity_balance) || 0) +
+          (Number(myKidWallet.savings_balance) || 0) +
+          (Number(myKidWallet.spendable_balance) || 0)) *
+          100
+      ) / 100
+    : null;
+  const myWalletSpendable = myKidWallet
+    ? Number(myKidWallet.spendable_balance) || 0
+    : null;
 
   const goalPct = activeGoal
     ? Math.min(
@@ -380,9 +419,9 @@ export default function DashboardOverviewPage() {
         </div>
       </div>
 
-      {/* 1. Single-Row Quick-Action Pill Strip (+ Event, + Memory, + Income, + Task) */}
+      {/* 1. Single-Row Quick-Action Pill Strip (+ Event, + Memory, + Money, - Spend, + Task) */}
       {moduleSettings.show_quick_actions && (
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:grid sm:grid-cols-4 sm:gap-2">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:grid sm:grid-cols-5 sm:gap-2">
           <Link
             href="/dashboard/calendar?new=1"
             prefetch
@@ -400,80 +439,64 @@ export default function DashboardOverviewPage() {
             <span>{language === "es" ? "+ Recuerdo" : "+ Memory"}</span>
           </Link>
           <Link
-            href="/dashboard/my-space?tab=budget&action=income"
+            href="/dashboard/my-space?tab=wallet&action=money"
             prefetch
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/[0.09] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A1816] shadow-2xs transition hover:bg-[#F3EFE8] sm:rounded-xl sm:py-2"
           >
-            <Wallet className="h-3.5 w-3.5 shrink-0 text-[#3B6998]" />
-            <span>{language === "es" ? "+ Ingreso" : "+ Income"}</span>
+            <Landmark className="h-3.5 w-3.5 shrink-0 text-[#2C4C3B]" />
+            <span>{language === "es" ? "+ Dinero" : "+ Money"}</span>
+          </Link>
+          <Link
+            href="/dashboard/my-space?tab=wallet&action=spend"
+            prefetch
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/[0.09] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A1816] shadow-2xs transition hover:bg-[#F3EFE8] sm:rounded-xl sm:py-2"
+          >
+            <Minus className="h-3.5 w-3.5 shrink-0 text-[#C45D3E]" />
+            <span>{language === "es" ? "Gasto" : "Spend"}</span>
           </Link>
           <Link
             href="/dashboard/my-space?tab=habits&action=task"
             prefetch
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/[0.09] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A1816] shadow-2xs transition hover:bg-[#F3EFE8] sm:rounded-xl sm:py-2"
           >
-            <CheckSquare className="h-3.5 w-3.5 shrink-0 text-[#C45D3E]" />
+            <CheckSquare className="h-3.5 w-3.5 shrink-0 text-[#3B6998]" />
             <span>{language === "es" ? "+ Tarea" : "+ Task"}</span>
           </Link>
         </div>
       )}
 
-      {/* Conditional Module 1: Bank of Mom & Dad Pending Requests (Admins) / Child Wallet Card (Kids) */}
-      {moduleSettings.kids_wallet_enabled &&
-        (activeFamily.role === "admin" ? (
-          <AdminKidsWalletPanel mode="hub-pending" />
-        ) : (
-          <Link
-            href="/dashboard/my-space?tab=wallet"
-            prefetch
-            className="surface-interactive block rounded-2xl border-[#C6DAD0] bg-gradient-to-r from-white to-[#F4FAF7] p-3 sm:p-4"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EAF2ED] text-[#2C4C3B]">
-                  <Landmark className="h-3.5 w-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate font-display text-xs font-bold text-[#1A1816] sm:text-sm">
-                    {kw.walletPossessive(
-                      (profile.full_name || profile.email).split(" ")[0] || ""
-                    )}
-                  </p>
-                  <p className="text-[10.5px] text-[#78726A]">
-                    {kw.spendableHeroLabel}
-                  </p>
-                </div>
-              </div>
+      {/* Pending Approvals Banner (Parents/Admins when Kids' Wallet module is enabled) */}
+      {moduleSettings.kids_wallet_enabled && activeFamily.role === "admin" && (
+        <AdminKidsWalletPanel mode="hub-pending" />
+      )}
 
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="font-display text-lg font-bold tabular-nums text-[#2C4C3B]">
-                  {formatCurrency(Number(myKidWallet?.spendable_balance ?? 0))}
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 text-[#2C4C3B]" />
-              </div>
-            </div>
+      {/* Active Mini-Loan Reminder Strip (if user has an active loan) */}
+      {myActiveLoan && (
+        <Link
+          href="/dashboard/my-space?tab=wallet"
+          prefetch
+          className="flex items-center justify-between gap-2 rounded-2xl border border-[#C45D3E]/25 bg-[#FBF0EC] px-3 py-2 text-xs font-semibold text-[#923D23] transition hover:bg-[#F8E4DD]"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#C45D3E]" />
+            <span className="truncate">
+              {kw.activeLoanDueBadge(
+                formatCurrency(Number(myActiveLoan.installment_amount)),
+                myActiveLoan.next_due_date
+                  ? formatDate(myActiveLoan.next_due_date, {
+                      weekday: "long",
+                    })
+                  : kw.todayPill,
+                myActiveLoan.remaining_installments,
+                myActiveLoan.total_installments
+              )}
+            </span>
+          </span>
+          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#C45D3E]" />
+        </Link>
+      )}
 
-            {myActiveLoan && (
-              <div className="mt-2 flex items-center gap-1.5 rounded-xl bg-[#FBF0EC] px-2.5 py-1 text-[11px] font-semibold text-[#923D23]">
-                <AlertCircle className="h-3 w-3 shrink-0 text-[#C45D3E]" />
-                <span className="truncate">
-                  {kw.activeLoanDueBadge(
-                    formatCurrency(Number(myActiveLoan.installment_amount)),
-                    myActiveLoan.next_due_date
-                      ? formatDate(myActiveLoan.next_due_date, {
-                          weekday: "long",
-                        })
-                      : kw.todayPill,
-                    myActiveLoan.remaining_installments,
-                    myActiveLoan.total_installments
-                  )}
-                </span>
-              </div>
-            )}
-          </Link>
-        ))}
-
-      {/* 2. Today's Agenda Card */}
+      {/* 2. Today's Agenda & Reminders Card (Events + Custom Reminders + Birthdays within 14 days) */}
       {moduleSettings.show_calendar && (
         <section className="surface-card rounded-2xl p-3 sm:p-4">
           <div className="flex items-center justify-between gap-2">
@@ -484,9 +507,11 @@ export default function DashboardOverviewPage() {
               <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
                 {showingTodayOnly
                   ? language === "es"
-                    ? "Agenda de hoy"
-                    : "Today's Agenda"
-                  : t.overview.upcomingEvents}
+                    ? "Agenda y recordatorios"
+                    : "Today's Agenda & Reminders"
+                  : language === "es"
+                    ? "Próxima agenda y recordatorios"
+                    : "Upcoming Agenda & Reminders"}
               </h2>
             </div>
             <Link
@@ -502,7 +527,7 @@ export default function DashboardOverviewPage() {
           <div className="mt-2.5">
             {loadingData ? (
               <SkeletonList rows={2} />
-            ) : agendaList.length === 0 ? (
+            ) : agendaList.length === 0 && upcomingBirthdaysSoon.length === 0 ? (
               <div className="flex items-center justify-between rounded-xl bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#78726A]">
                 <span>{t.overview.noUpcomingEvents}</span>
                 <Link
@@ -514,12 +539,54 @@ export default function DashboardOverviewPage() {
               </div>
             ) : (
               <ul className="divide-y divide-black/[0.06]">
+                {/* Upcoming Family Birthdays within 14 days */}
+                {upcomingBirthdaysSoon.map((b) => (
+                  <li
+                    key={b.id}
+                    className="flex items-center justify-between gap-2.5 py-2 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#FAF4E6] text-[#B27E22]">
+                        <Cake className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[#1A1816]">
+                          {language === "es"
+                            ? `Cumpleaños de ${b.name}`
+                            : `${b.name}'s Birthday`}
+                        </p>
+                        <p className="text-[11px] text-[#78726A]">
+                          {formatDate(b.nextOccurrence, {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                          {b.turningAge > 0 &&
+                            (language === "es"
+                              ? ` · Cumple ${b.turningAge}`
+                              : ` · Turns ${b.turningAge}`)}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                        b.daysUntil === 0
+                          ? "bg-[#2C4C3B] text-white"
+                          : "bg-[#FAF4E6] text-[#855F1C]"
+                      }`}
+                    >
+                      {formatBirthdayCountdown(b.daysUntil, language)}
+                    </span>
+                  </li>
+                ))}
+
+                {/* Scheduled Events & Reminders */}
                 {agendaList.map((event) => {
                   const memberId = event.assigned_to || event.created_by;
                   const memberColor = memberId
                     ? getMemberColor(memberId, orderedMemberIds)
                     : resolveCategoryColor(event.category, event.category_color);
                   const memberInfo = memberId ? memberMap.get(memberId) : null;
+                  const isReminder = event.event_kind === "reminder";
 
                   return (
                     <li
@@ -527,11 +594,15 @@ export default function DashboardOverviewPage() {
                       className="flex items-center justify-between gap-2.5 py-2 first:pt-0 last:pb-0"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: memberColor }}
-                          title={memberInfo?.name}
-                        />
+                        {isReminder ? (
+                          <Bell className="h-3.5 w-3.5 shrink-0 text-[#B27E22]" />
+                        ) : (
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: memberColor }}
+                            title={memberInfo?.name}
+                          />
+                        )}
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-[#1A1816]">
                             {event.title}
@@ -555,8 +626,13 @@ export default function DashboardOverviewPage() {
                         </div>
                       </div>
                       <span className="shrink-0 rounded-full bg-[#F3EFE8] px-2 py-0.5 text-[10.5px] font-semibold text-[#524D47]">
-                        {t.calendar.categories[event.category.toLowerCase()] ??
-                          event.category}
+                        {isReminder
+                          ? language === "es"
+                            ? "Recordatorio"
+                            : "Reminder"
+                          : (t.calendar.categories[
+                              event.category.toLowerCase()
+                            ] ?? event.category)}
                       </span>
                     </li>
                   );
@@ -567,37 +643,54 @@ export default function DashboardOverviewPage() {
         </section>
       )}
 
-      {/* 3. 2-Column Snapshot Strip: Safe-to-Spend (Left) | Active Shared Family Goal (Right) */}
+      {/* 3. 2-Column Snapshot Strip: Total Wallet / Safe-to-Spend (Left) | Active Shared Family Goal (Right) */}
       <div className="grid grid-cols-2 gap-2 sm:gap-3">
-        {/* Left: Personal Safe-to-Spend */}
+        {/* Left: Personal Total Wallet / Safe-to-Spend */}
         <Link
-          href="/dashboard/my-space?tab=budget"
+          href="/dashboard/my-space?tab=wallet"
           prefetch
           className="surface-interactive flex flex-col justify-between rounded-2xl p-3 sm:p-4"
         >
           <div className="flex items-center justify-between gap-1">
             <span className="inline-flex items-center gap-1 text-[10.5px] font-bold tracking-[0.06em] text-[#78726A] uppercase">
-              <Lock className="h-3 w-3 text-[#C45D3E]" />
+              <Landmark className="h-3 w-3 text-[#2C4C3B]" />
               <span className="truncate">
-                {language === "es" ? "Disponible" : "Safe-to-Spend"}
+                {myWalletTotal !== null
+                  ? kw.totalWalletBalanceLabel
+                  : language === "es"
+                    ? "Disponible"
+                    : "Safe-to-Spend"}
               </span>
             </span>
             <ArrowRight className="h-3 w-3 shrink-0 text-[#8A837A]" />
           </div>
 
           <div className="mt-2">
-            <p
-              className={`font-display text-xl font-bold tracking-tight tabular-nums sm:text-2xl ${
-                (safeToSpend ?? 0) < 0 ? "text-[#C45D3E]" : "text-[#2C4C3B]"
-              }`}
-            >
-              {loadingData && safeToSpend === null
-                ? "—"
-                : formatCurrency(safeToSpend ?? 0)}
-            </p>
-            <p className="mt-0.5 truncate text-[11px] text-[#78726A]">
-              {t.mySpace.budget.buckets.free_to_spend}
-            </p>
+            {myWalletTotal !== null ? (
+              <>
+                <p className="font-display text-xl font-bold tracking-tight tabular-nums text-[#2C4C3B] sm:text-2xl">
+                  {formatCurrency(myWalletTotal)}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] font-medium text-[#78726A]">
+                  {kw.spendableSubtitle(formatCurrency(myWalletSpendable ?? 0))}
+                </p>
+              </>
+            ) : (
+              <>
+                <p
+                  className={`font-display text-xl font-bold tracking-tight tabular-nums sm:text-2xl ${
+                    (safeToSpend ?? 0) < 0 ? "text-[#C45D3E]" : "text-[#2C4C3B]"
+                  }`}
+                >
+                  {loadingData && safeToSpend === null
+                    ? "—"
+                    : formatCurrency(safeToSpend ?? 0)}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-[#78726A]">
+                  {t.mySpace.budget.buckets.free_to_spend}
+                </p>
+              </>
+            )}
           </div>
         </Link>
 

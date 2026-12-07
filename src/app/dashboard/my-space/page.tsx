@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { BookMarked, Flame, Landmark, Lock, Wallet } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { getKidsWalletDictionary } from "@/lib/i18n/kidsWalletDictionary";
-import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { PersonalMemoryVault } from "@/components/my-space/PersonalMemoryVault";
@@ -18,62 +17,42 @@ type MySpaceTab = "wallet" | "vault" | "budget" | "habits";
 function MySpaceContent() {
   const { language, t, tv } = useLanguage();
   const kw = useMemo(() => getKidsWalletDictionary(language), [language]);
-  const { activeFamily, moduleSettings } = useFamily();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const actionParam = searchParams.get("action");
 
-  const kidsWalletEnabled = Boolean(
-    activeFamily && moduleSettings.kids_wallet_enabled
-  );
-  const isChildMember = Boolean(activeFamily && activeFamily.role === "member");
-
   const initialTab: MySpaceTab =
-    tabParam === "wallet" && kidsWalletEnabled
-      ? "wallet"
+    tabParam === "vault"
+      ? "vault"
       : tabParam === "budget"
         ? "budget"
         : tabParam === "habits"
           ? "habits"
-          : tabParam === "vault"
-            ? "vault"
-            : kidsWalletEnabled && isChildMember
-              ? "wallet"
-              : "vault";
+          : "wallet";
 
   const [activeTab, setActiveTab] = useState<MySpaceTab>(initialTab);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (tabParam === "wallet" && kidsWalletEnabled) {
-        setActiveTab("wallet");
-      } else if (
+      if (
+        tabParam === "wallet" ||
+        tabParam === "vault" ||
         tabParam === "budget" ||
-        tabParam === "habits" ||
-        tabParam === "vault"
+        tabParam === "habits"
       ) {
         setActiveTab(tabParam);
-      } else if (!tabParam && kidsWalletEnabled && isChildMember) {
-        setActiveTab("wallet");
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [tabParam, kidsWalletEnabled, isChildMember]);
-
-  const effectiveTab: MySpaceTab =
-    activeTab === "wallet" && !kidsWalletEnabled ? "vault" : activeTab;
+  }, [tabParam]);
 
   const tabOptions = [
-    ...(kidsWalletEnabled
-      ? [
-          {
-            id: "myspace-tab-wallet",
-            value: "wallet" as const,
-            label: kw.tabLabel,
-            icon: <Landmark className="h-3.5 w-3.5 text-[#2C4C3B]" />,
-          },
-        ]
-      : []),
+    {
+      id: "myspace-tab-wallet",
+      value: "wallet" as const,
+      label: kw.tabLabel,
+      icon: <Landmark className="h-3.5 w-3.5 text-[#2C4C3B]" />,
+    },
     {
       id: "myspace-tab-vault",
       value: "vault" as const,
@@ -122,12 +101,12 @@ function MySpaceContent() {
           </span>
         </div>
 
-        <div className="w-full sm:w-auto sm:min-w-[380px]">
+        <div className="w-full sm:w-auto sm:min-w-[400px]">
           <SegmentedControl
             fullWidth
             size="sm"
             ariaLabel={t.mySpace.title}
-            value={effectiveTab}
+            value={activeTab}
             onChange={setActiveTab}
             options={tabOptions}
           />
@@ -136,11 +115,11 @@ function MySpaceContent() {
 
       {/* Active Personal Tool */}
       <div>
-        {effectiveTab === "wallet" && kidsWalletEnabled ? (
+        {activeTab === "wallet" ? (
           <KidsStewardshipWallet autoOpenSheet={walletAction} />
-        ) : effectiveTab === "vault" ? (
+        ) : activeTab === "vault" ? (
           <PersonalMemoryVault autoOpenCreate={actionParam === "memory"} />
-        ) : effectiveTab === "budget" ? (
+        ) : activeTab === "budget" ? (
           <PersonalBucketBudget autoOpenIncome={actionParam === "income"} />
         ) : (
           <PersonalHabitsTasks autoOpenTask={actionParam === "task"} />

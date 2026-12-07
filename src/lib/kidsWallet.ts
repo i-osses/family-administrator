@@ -1,4 +1,4 @@
-import type { LoanInstallmentOption } from "@/types/database";
+import type { LoanInstallmentOption, LoanPeriodType } from "@/types/database";
 
 export function roundCents(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
@@ -19,6 +19,22 @@ export function addDaysToLocalDate(baseDateStr: string, days: number): string {
     2,
     "0"
   )}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+export function addLoanPeriodToDate(
+  baseDateStr: string,
+  periodType: LoanPeriodType = "weekly"
+): string {
+  const [y, m, d] = baseDateStr.split("-").map(Number);
+  if (periodType === "monthly") {
+    const dt = new Date(y, (m || 1) - 1 + 1, d || 1);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}-${String(dt.getDate()).padStart(2, "0")}`;
+  }
+  const days = periodType === "biweekly" ? 14 : 7;
+  return addDaysToLocalDate(baseDateStr, days);
 }
 
 export interface KidsIncomeSplit {
@@ -46,21 +62,18 @@ export interface MiniLoanSimulation {
   principal: number;
   interestRatePct: number;
   totalInstallments: LoanInstallmentOption;
+  periodType: LoanPeriodType;
   extraInterest: number;
   totalRepayment: number;
-  weeklyInstallment: number;
-  saveFirstWeekly: number;
+  installmentPayment: number;
+  saveFirstPayment: number;
 }
 
-/**
- * Simple periodic mini-loan simulation for teaching kids real borrowing costs:
- * - Each installment period adds `interestRatePct`% of principal.
- * - Longer installment schedules clearly show higher extra interest paid.
- */
 export function calculateMiniLoanSimulation(
   principalAmount: number,
   interestRatePct: number,
-  totalInstallments: LoanInstallmentOption
+  totalInstallments: LoanInstallmentOption,
+  periodType: LoanPeriodType = "weekly"
 ): MiniLoanSimulation {
   const principal =
     Number.isFinite(principalAmount) && principalAmount > 0
@@ -75,11 +88,11 @@ export function calculateMiniLoanSimulation(
     principal * (safeRate / 100) * totalInstallments
   );
   const totalRepayment = roundCents(principal + extraInterest);
-  const weeklyInstallment =
+  const installmentPayment =
     totalInstallments > 0
       ? roundCents(totalRepayment / totalInstallments)
       : totalRepayment;
-  const saveFirstWeekly =
+  const saveFirstPayment =
     totalInstallments > 0
       ? roundCents(principal / totalInstallments)
       : principal;
@@ -88,9 +101,10 @@ export function calculateMiniLoanSimulation(
     principal,
     interestRatePct: safeRate,
     totalInstallments,
+    periodType,
     extraInterest,
     totalRepayment,
-    weeklyInstallment,
-    saveFirstWeekly,
+    installmentPayment,
+    saveFirstPayment,
   };
 }

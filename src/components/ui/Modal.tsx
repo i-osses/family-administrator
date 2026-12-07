@@ -2,6 +2,7 @@
 
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
 interface ModalProps {
   open: boolean;
@@ -20,6 +21,8 @@ export function Modal({
   children,
   maxWidthClass = "sm:max-w-lg",
 }: ModalProps) {
+  const { t } = useLanguage();
+
   useEffect(() => {
     if (!open) return;
 
@@ -28,7 +31,7 @@ export function Modal({
     };
     document.addEventListener("keydown", handleKeyDown);
 
-    // Lock body overflow cleanly without position:fixed (prevents iOS WebKit viewport jitter on keyboard input)
+    // Lock background scroll without position:fixed to eliminate iOS WebKit viewport jitter
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
 
@@ -46,7 +49,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden overscroll-none bg-[#18241E]/55 p-0 sm:items-center sm:p-4 sm:backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-[#FAF8F5] p-0 sm:items-center sm:justify-center sm:bg-[#18241E]/55 sm:p-4 sm:backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -55,40 +58,50 @@ export function Modal({
       }}
     >
       <div
-        className={`box-border flex w-full max-w-full flex-col ${maxWidthClass} max-h-[85dvh] sm:max-h-[90dvh] overflow-hidden rounded-t-3xl border border-[#E7E1D8] bg-white shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)]`}
+        className={`box-border flex h-[100dvh] w-full max-w-full flex-col overflow-hidden bg-[#FAF8F5] ${maxWidthClass} sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-[#E7E1D8] sm:bg-white sm:shadow-2xl`}
       >
-        {/* Subtle Sheet Grab Handle on Mobile */}
-        <div className="flex shrink-0 justify-center pt-2 pb-0.5 sm:hidden">
-          <span className="h-1 w-9 rounded-full bg-[#DDD6CA]" />
-        </div>
+        {/* Sticky Single-Row Header: Cancel left + Title centered on mobile; Title left + X right on desktop */}
+        <div className="relative flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#FAF8F5] px-3 sm:h-auto sm:border-[#EFEAE2] sm:bg-white sm:px-5 sm:py-3.5">
+          {/* Mobile Cancel button (left) */}
+          <button
+            type="button"
+            onClick={onClose}
+            className="z-10 inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-sm font-semibold text-[#2C4C3B] transition hover:bg-black/[0.04] sm:hidden cursor-pointer"
+          >
+            {t.common.cancel}
+          </button>
 
-        {/* Fixed Compact Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#EFEAE2] px-4 pt-2 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3">
-          <div className="min-w-0 flex-1">
+          {/* Centered Title on mobile, left-aligned on desktop */}
+          <div className="pointer-events-none absolute inset-x-20 flex flex-col items-center justify-center text-center sm:pointer-events-auto sm:static sm:inset-auto sm:min-w-0 sm:flex-1 sm:items-start sm:text-left">
             <h2
               id="modal-title"
-              className="truncate font-display text-base font-bold tracking-tight text-[#1A1816] sm:text-lg"
+              className="max-w-full truncate font-display text-[15px] font-bold tracking-tight text-[#1A1816] sm:text-lg"
             >
               {title}
             </h2>
             {subtitle && (
-              <p className="mt-0.5 line-clamp-1 text-xs text-[#6B655E]">
+              <p className="hidden truncate text-xs text-[#6B655E] sm:mt-0.5 sm:block">
                 {subtitle}
               </p>
             )}
           </div>
+
+          {/* Desktop Close button (right) */}
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#F3EFE9] hover:text-[#1A1816] cursor-pointer"
-            aria-label="Close dialog"
+            className="hidden shrink-0 rounded-lg p-1.5 text-[#78716C] transition hover:bg-[#F3EFE9] hover:text-[#1A1816] sm:inline-flex cursor-pointer"
+            aria-label={t.common.close}
           >
             <X className="h-5 w-5" />
           </button>
+
+          {/* Right visual balance spacer on mobile */}
+          <span className="w-12 shrink-0 sm:hidden" aria-hidden="true" />
         </div>
 
-        {/* Keyboard-Safe Scrollable Sheet Body */}
-        <div className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3 pb-3 sm:px-5 sm:pt-4 sm:pb-4">
+        {/* Top-Anchored Scrollable Body (zero iOS virtual keyboard jump) */}
+        <div className="min-h-0 min-w-0 max-w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:px-5 sm:pt-4 sm:pb-4">
           {children}
         </div>
       </div>

@@ -8,7 +8,14 @@ export type CalendarCategory = string;
 
 export type CalendarVisibility = "family" | "private";
 
-export type CalendarRecurrenceRule = "none" | "daily" | "weekly" | "monthly";
+export type CalendarRecurrenceRule =
+  | "none"
+  | "daily"
+  | "weekly"
+  | "monthly"
+  | "yearly";
+
+export type CalendarEventKind = "event" | "reminder";
 
 export type BudgetType = "income" | "expense";
 
@@ -96,10 +103,21 @@ export interface FamilyMember {
   user_id: string;
   role: FamilyRole;
   joined_at: string;
+  birthday?: string | null;
 }
 
 export interface FamilyMemberWithProfile extends FamilyMember {
   profile: Profile | null;
+}
+
+export interface FamilyBirthday {
+  id: string;
+  family_id: string;
+  full_name: string;
+  birthday: string;
+  relationship: string | null;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface FamilyWithRole extends Family {
@@ -140,7 +158,9 @@ export interface CalendarEvent {
   category: string;
   category_color?: string | null;
   visibility?: CalendarVisibility;
+  event_kind?: CalendarEventKind;
   recurrence_rule?: CalendarRecurrenceRule;
+  recurrence_interval?: number;
   recurrence_days?: number[];
   recurrence_end_date?: string | null;
   assigned_to: string | null;
@@ -367,6 +387,8 @@ export type MiniLoanStatus = "pending" | "active" | "paid" | "declined";
 
 export type LoanInstallmentOption = 2 | 4 | 6 | 8;
 
+export type LoanPeriodType = "weekly" | "biweekly" | "monthly";
+
 export interface KidWallet {
   id: string;
   household_id: string;
@@ -379,6 +401,8 @@ export interface KidWallet {
   charity_pct: number;
   savings_pct: number;
   spendable_pct: number;
+  loan_interest_rate?: number;
+  loan_period_type?: LoanPeriodType;
   created_at: string;
   updated_at: string;
 }
@@ -393,6 +417,12 @@ export interface WalletTransaction {
   source_or_bucket: WalletSourceOrBucket;
   item_description: string;
   transaction_date: string;
+  tithing_delta?: number;
+  charity_delta?: number;
+  savings_delta?: number;
+  spendable_delta?: number;
+  balance_before?: number | null;
+  balance_after?: number | null;
   created_at: string;
 }
 

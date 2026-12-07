@@ -2,9 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Cake,
   Camera,
   Check,
   Copy,
+  Edit3,
   Landmark,
   Loader2,
   Mail,
@@ -21,12 +23,22 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { getKidsWalletDictionary } from "@/lib/i18n/kidsWalletDictionary";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { AdminKidsWalletPanel } from "@/components/kids-wallet/AdminKidsWalletPanel";
+import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { SkeletonCards } from "@/components/ui/Skeleton";
 import { Avatar } from "@/components/ui/Avatar";
 import { DEFAULT_BANNER_URL } from "@/lib/constants";
-import type { FamilyInvitation, FamilyRole } from "@/types/database";
+import {
+  buildUnifiedBirthdays,
+  formatBirthdayCountdown,
+} from "@/lib/birthdays";
+import type {
+  FamilyBirthday,
+  FamilyInvitation,
+  FamilyMemberWithProfile,
+  FamilyRole,
+} from "@/types/database";
 
 const ALLOWED_IMAGE_TYPES = [
   "image/jpeg",
@@ -94,21 +106,48 @@ export default function FamilyManagementPage() {
   // Member actions
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
 
+  // Family Birthdays (registered members + non-login children/relatives)
+  const [customBirthdays, setCustomBirthdays] = useState<FamilyBirthday[]>([]);
+  const [birthdayModalOpen, setBirthdayModalOpen] = useState(false);
+  const [editingCustomBirthday, setEditingCustomBirthday] =
+    useState<FamilyBirthday | null>(null);
+  const [bdayName, setBdayName] = useState("");
+  const [bdayDate, setBdayDate] = useState("");
+  const [bdayRelationship, setBdayRelationship] = useState("");
+  const [savingBday, setSavingBday] = useState(false);
+
+  // Member birthday editor modal
+  const [editingMemberBday, setEditingMemberBday] =
+    useState<FamilyMemberWithProfile | null>(null);
+  const [memberBdayDate, setMemberBdayDate] = useState("");
+  const [savingMemberBday, setSavingMemberBday] = useState(false);
+
   const loadInvitations = useCallback(async () => {
     await Promise.resolve();
     if (!activeFamily) {
       setInvitations([]);
+      setCustomBirthdays([]);
       return;
     }
     setLoadingInvites(true);
     try {
       const supabase = createClient();
-      const { data } = await supabase
-        .from("family_invitations")
-        .select("*")
-        .eq("family_id", activeFamily.id)
-        .order("created_at", { ascending: false });
-      setInvitations((data as FamilyInvitation[]) ?? []);
+      const [invitesRes, bdaysRes] = await Promise.all([
+        supabase
+          .from("family_invitations")
+          .select("*")
+          .eq("family_id", activeFamily.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("family_birthdays")
+          .select("*")
+          .eq("family_id", activeFamily.id)
+          .order("full_name", { ascending: true }),
+      ]);
+      setInvitations((invitesRes.data as FamilyInvitation[]) ?? []);
+      if (!bdaysRes.error) {
+        setCustomBirthdays((bdaysRes.data as FamilyBirthday[]) ?? []);
+      }
     } finally {
       setLoadingInvites(false);
     }
@@ -120,6 +159,134 @@ export default function FamilyManagementPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadInvitations]);
+
+  const unifiedBirthdays = useMemo(
+    () => buildUnifiedBirthdays(members, customBirthdays),
+    [members, customBirthdays]
+  );
+
+  const openAddBirthdayModal = () => {
+    setEditingCustomBirthday(null);
+    setBdayName("");
+    setBdayDate("");
+    setBdayRelationship("");
+    setBirthdayModalOpen(true);
+  };
+
+  const openEditCustomBirthdayModal = (record: FamilyBirthday) => {
+    setEditingCustomBirthday(record);
+    setBdayName(record.full_name);
+    setBdayDate(record.birthday);
+    setBdayRelationship(record.relationship ?? "");
+    setBirthdayModalOpen(true);
+  };
+
+  const openMemberBirthdayModal = (member: FamilyMemberWithProfile) => {
+    setEditingMemberBday(member);
+    setMemberBdayDate(member.birthday ?? "");
+  };
+
+  const handleSaveCustomBirthday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeFamily || !bdayName.trim() || !bdayDate) return;
+    setSavingBday(true);
+    try {
+      const supabase = createClient();
+      const payload = {
+        family_id: activeFamily.id,
+        full_name: bdayName.trim(),
+        birthday: bdayDate,
+        relationship: bdayRelationship.trim() || null,
+      };
+      if (editingCustomBirthday) {
+        const { error } = await supabase
+          .from("family_birthdays")
+          .update(payload)
+          .eq("id", editingCustomBirthday.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("family_birthdays").insert({
+          ...payload,
+          created_by: profile.id,
+        });
+        if (error) throw error;
+      }
+      setBirthdayModalOpen(false);
+      await loadInvitations();
+      showToast(
+        language === "es" ? "Cumpleaños guardado" : "Birthday saved",
+        "success"
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t.errors.generic,
+        "error"
+      );
+    } finally {
+      setSavingBday(false);
+    }
+  };
+
+  const handleDeleteCustomBirthday = async (record: FamilyBirthday) => {
+    const ok = await confirm({
+      title: t.common.delete,
+      message:
+        language === "es"
+          ? `¿Eliminar el cumpleaños de ${record.full_name}?`
+          : `Delete ${record.full_name}'s birthday?`,
+      destructive: true,
+    });
+    if (!ok) return;
+    setSavingBday(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("family_birthdays")
+        .delete()
+        .eq("id", record.id);
+      if (error) throw error;
+      setBirthdayModalOpen(false);
+      await loadInvitations();
+      showToast(
+        language === "es" ? "Cumpleaños eliminado" : "Birthday deleted",
+        "success"
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t.errors.generic,
+        "error"
+      );
+    } finally {
+      setSavingBday(false);
+    }
+  };
+
+  const handleSaveMemberBirthday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMemberBday) return;
+    setSavingMemberBday(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("family_members")
+        .update({ birthday: memberBdayDate || null })
+        .eq("id", editingMemberBday.id);
+      if (error) throw error;
+      setEditingMemberBday(null);
+      await refreshMembers();
+      showToast(
+        language === "es" ? "Cumpleaños actualizado" : "Birthday updated",
+        "success"
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t.errors.generic,
+        "error"
+      );
+    } finally {
+      setSavingMemberBday(false);
+    }
+  };
 
   const isCurrentUserAdmin = activeFamily?.role === "admin";
 
@@ -456,6 +623,132 @@ export default function FamilyManagementPage() {
 
       {activeFamily && (
         <>
+          {/* Upcoming Birthdays Strip (Registered Members + Non-Login Children & Relatives) */}
+          <section className="surface-card rounded-2xl p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-2 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FAF4E6] text-[#B27E22]">
+                  <Cake className="h-3.5 w-3.5" />
+                </span>
+                <div>
+                  <h2 className="font-display text-sm font-bold text-[#1A1816] sm:text-base">
+                    {language === "es"
+                      ? "Próximos cumpleaños"
+                      : "Upcoming Birthdays"}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="add-family-birthday-btn"
+                onClick={openAddBirthdayModal}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#B27E22]/25 bg-[#FAF4E6] px-2.5 py-1 text-[11px] font-semibold text-[#855F1C] transition hover:bg-[#F3E7CC] cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                <span>
+                  {language === "es" ? "Cumpleaños" : "Add Birthday"}
+                </span>
+              </button>
+            </div>
+
+            {unifiedBirthdays.length === 0 ? (
+              <p className="rounded-xl bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#78726A]">
+                {language === "es"
+                  ? "Agrega fechas de cumpleaños para ver cuentas regresivas aquí, en el Calendario y en el Inicio."
+                  : "Add family birthdays to see countdowns here, on the Calendar, and on the Hub."}
+              </p>
+            ) : (
+              <div className="no-scrollbar flex items-stretch gap-2 overflow-x-auto pb-0.5">
+                {unifiedBirthdays.map((b) => {
+                  const isSoon = b.daysUntil <= 14;
+                  const countdownLabel = formatBirthdayCountdown(
+                    b.daysUntil,
+                    language
+                  );
+                  const dateLabel = formatDate(b.nextOccurrence, {
+                    month: "short",
+                    day: "numeric",
+                  });
+                  const customRec =
+                    b.source === "custom"
+                      ? customBirthdays.find((c) => c.id === b.sourceId)
+                      : null;
+                  const memberRec =
+                    b.source === "member"
+                      ? members.find((m) => m.id === b.sourceId)
+                      : null;
+                  const canEdit =
+                    b.source === "custom" ||
+                    isCurrentUserAdmin ||
+                    memberRec?.user_id === profile.id;
+
+                  return (
+                    <div
+                      key={b.id}
+                      className={`flex min-w-[168px] shrink-0 flex-col justify-between rounded-xl border px-3 py-2.5 ${
+                        b.daysUntil === 0
+                          ? "border-[#2C4C3B]/35 bg-[#EAF2ED]"
+                          : isSoon
+                            ? "border-[#B27E22]/30 bg-[#FAF4E6]/80"
+                            : "border-black/[0.06] bg-[#FAF8F5]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-[#1A1816]">
+                            {b.name}
+                          </p>
+                          <p className="truncate text-[10.5px] text-[#6B655E]">
+                            {dateLabel}
+                            {b.turningAge > 0 &&
+                              (language === "es"
+                                ? ` · Cumple ${b.turningAge}`
+                                : ` · Turns ${b.turningAge}`)}
+                          </p>
+                        </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (customRec) {
+                                openEditCustomBirthdayModal(customRec);
+                              } else if (memberRec) {
+                                openMemberBirthdayModal(memberRec);
+                              }
+                            }}
+                            aria-label={t.common.edit}
+                            className="rounded-lg p-1 text-[#78726A] transition hover:bg-white/80 hover:text-[#1A1816] cursor-pointer"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-2 flex items-center justify-between gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            b.daysUntil === 0
+                              ? "bg-[#2C4C3B] text-white"
+                              : isSoon
+                                ? "bg-white text-[#855F1C] ring-1 ring-[#B27E22]/25"
+                                : "bg-white text-[#524D47] ring-1 ring-black/[0.06]"
+                          }`}
+                        >
+                          {countdownLabel}
+                        </span>
+                        {b.relationship && (
+                          <span className="truncate text-[10px] font-medium text-[#78726A]">
+                            {b.relationship}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Primary Single-Screen Grid: Compact Member Roster + Instant Invite Generation */}
           <div className="grid gap-2.5 sm:gap-4 lg:grid-cols-12">
             {/* Compact Member Roster Cards */}
@@ -477,6 +770,7 @@ export default function FamilyManagementPage() {
                     member.profile?.email ||
                     t.common.unknownMember;
                   const isBusy = busyMemberId === member.id;
+                  const canEditMemberBday = isCurrentUserAdmin || isSelf;
 
                   return (
                     <li
@@ -500,13 +794,44 @@ export default function FamilyManagementPage() {
                               </span>
                             )}
                           </div>
-                          <p className="truncate text-[11px] text-[#78726A]">
-                            {member.profile?.email}
-                          </p>
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#78726A]">
+                            <span className="truncate">
+                              {member.profile?.email}
+                            </span>
+                            {member.birthday && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#FAF4E6] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#855F1C]">
+                                <Cake className="h-2.5 w-2.5" />
+                                {formatDate(member.birthday, {
+                                  month: "short",
+                                  day: "numeric",
+                                })}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">
+                        {canEditMemberBday && (
+                          <button
+                            type="button"
+                            onClick={() => openMemberBirthdayModal(member)}
+                            title={
+                              language === "es"
+                                ? "Editar cumpleaños"
+                                : "Set birthday"
+                            }
+                            aria-label={
+                              language === "es"
+                                ? "Editar cumpleaños"
+                                : "Set birthday"
+                            }
+                            className="rounded-lg p-1 text-[#855F1C] transition hover:bg-[#FAF4E6] cursor-pointer"
+                          >
+                            <Cake className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
                             member.role === "admin"
@@ -999,6 +1324,205 @@ export default function FamilyManagementPage() {
           </button>
         </form>
       </section>
+
+      {/* Full-Screen Add / Edit Birthday Modal (Non-Login Children & Relatives) */}
+      <Modal
+        open={birthdayModalOpen}
+        onClose={() => setBirthdayModalOpen(false)}
+        title={
+          editingCustomBirthday
+            ? language === "es"
+              ? "Editar cumpleaños"
+              : "Edit Birthday"
+            : language === "es"
+              ? "Agregar cumpleaños"
+              : "Add Birthday"
+        }
+      >
+        <form onSubmit={handleSaveCustomBirthday} className="space-y-3">
+          <div>
+            <label
+              htmlFor="bday-name-input"
+              className="mb-1 block text-xs font-semibold text-[#524D47]"
+            >
+              {language === "es" ? "Nombre" : "Name"}
+            </label>
+            <input
+              id="bday-name-input"
+              type="text"
+              required
+              value={bdayName}
+              onChange={(e) => setBdayName(e.target.value)}
+              placeholder={
+                language === "es"
+                  ? "ej., Sofía, Abuela María"
+                  : "e.g., Emy, Grandma Mary"
+              }
+              className="input-base py-2.5"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="bday-date-input"
+              className="mb-1 block text-xs font-semibold text-[#524D47]"
+            >
+              {language === "es" ? "Fecha de nacimiento" : "Birthday"}
+            </label>
+            <input
+              id="bday-date-input"
+              type="date"
+              required
+              value={bdayDate}
+              onChange={(e) => setBdayDate(e.target.value)}
+              className="input-base w-full max-w-full box-border py-2.5"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="bday-rel-input"
+              className="mb-1 block text-xs font-semibold text-[#524D47]"
+            >
+              {language === "es"
+                ? `Parentesco (${t.common.optional})`
+                : `Relationship (${t.common.optional})`}
+            </label>
+            <input
+              id="bday-rel-input"
+              type="text"
+              value={bdayRelationship}
+              onChange={(e) => setBdayRelationship(e.target.value)}
+              placeholder={
+                language === "es"
+                  ? "ej., Hija, Hijo, Abuelo"
+                  : "e.g., Daughter, Son, Grandpa"
+              }
+              className="input-base py-2.5"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {editingCustomBirthday ? (
+              <button
+                type="button"
+                disabled={savingBday}
+                onClick={() =>
+                  void handleDeleteCustomBirthday(editingCustomBirthday)
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C45D3E]/30 bg-[#FDF5F3] px-3 py-2.5 text-xs font-semibold text-[#C45D3E] transition hover:bg-[#FBE7E2] cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{t.common.delete}</span>
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBirthdayModalOpen(false)}
+                className="btn-secondary py-2.5"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={savingBday || !bdayName.trim() || !bdayDate}
+                className="btn-primary py-2.5"
+              >
+                {savingBday ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{t.common.saving}</span>
+                  </>
+                ) : (
+                  <span>{t.common.save}</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Full-Screen Registered Member Birthday Modal */}
+      <Modal
+        open={Boolean(editingMemberBday)}
+        onClose={() => setEditingMemberBday(null)}
+        title={
+          language === "es" ? "Cumpleaños del miembro" : "Member Birthday"
+        }
+      >
+        {editingMemberBday && (
+          <form onSubmit={handleSaveMemberBirthday} className="space-y-3">
+            <div className="rounded-xl border border-black/[0.06] bg-white px-3 py-2.5">
+              <p className="text-xs font-bold text-[#1A1816]">
+                {editingMemberBday.profile?.full_name ||
+                  editingMemberBday.profile?.email ||
+                  t.common.unknownMember}
+              </p>
+              <p className="text-[11px] text-[#78726A]">
+                {editingMemberBday.profile?.email}
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="member-bday-input"
+                className="mb-1 block text-xs font-semibold text-[#524D47]"
+              >
+                {language === "es" ? "Fecha de nacimiento" : "Birthday"}
+              </label>
+              <input
+                id="member-bday-input"
+                type="date"
+                value={memberBdayDate}
+                onChange={(e) => setMemberBdayDate(e.target.value)}
+                className="input-base w-full max-w-full box-border py-2.5"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2">
+              {memberBdayDate ? (
+                <button
+                  type="button"
+                  onClick={() => setMemberBdayDate("")}
+                  className="rounded-xl px-2.5 py-2 text-xs font-semibold text-[#C45D3E] hover:bg-[#FDF5F3] cursor-pointer"
+                >
+                  {language === "es" ? "Quitar fecha" : "Clear date"}
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMemberBday(null)}
+                  className="btn-secondary py-2.5"
+                >
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMemberBday}
+                  className="btn-primary py-2.5"
+                >
+                  {savingMemberBday ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>{t.common.saving}</span>
+                    </>
+                  ) : (
+                    <span>{t.common.save}</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

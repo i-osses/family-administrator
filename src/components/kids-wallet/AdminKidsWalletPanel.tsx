@@ -16,7 +16,7 @@ import { useFamily } from "@/components/dashboard/FamilyProvider";
 import { Avatar } from "@/components/ui/Avatar";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
-  addDaysToLocalDate,
+  addLoanPeriodToDate,
   roundCents,
   todayLocalDateInput,
 } from "@/lib/kidsWallet";
@@ -177,10 +177,20 @@ export function AdminKidsWalletPanel({
     try {
       const supabase = createClient();
       const principal = roundCents(Number(loan.principal_amount));
+      const totalBefore = roundCents(
+        Number(targetWallet.tithing_balance) +
+          Number(targetWallet.charity_balance) +
+          Number(targetWallet.savings_balance) +
+          Number(targetWallet.spendable_balance)
+      );
+      const totalAfter = roundCents(totalBefore + principal);
       const nextSpendable = roundCents(
         Number(targetWallet.spendable_balance) + principal
       );
-      const nextDueDate = addDaysToLocalDate(todayLocalDateInput(), 7);
+      const nextDueDate = addLoanPeriodToDate(
+        todayLocalDateInput(),
+        targetWallet.loan_period_type ?? "weekly"
+      );
 
       const { error: walletError } = await supabase
         .from("kid_wallets")
@@ -203,6 +213,12 @@ export function AdminKidsWalletPanel({
           source_or_bucket: "spendable",
           item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
           transaction_date: todayLocalDateInput(),
+          tithing_delta: 0,
+          charity_delta: 0,
+          savings_delta: 0,
+          spendable_delta: principal,
+          balance_before: totalBefore,
+          balance_after: totalAfter,
         });
 
       if (txError) throw txError;
@@ -259,14 +275,21 @@ export function AdminKidsWalletPanel({
     try {
       const supabase = createClient();
       const installment = roundCents(Number(loan.installment_amount));
+      const totalBefore = roundCents(
+        Number(targetWallet.tithing_balance) +
+          Number(targetWallet.charity_balance) +
+          Number(targetWallet.savings_balance) +
+          Number(targetWallet.spendable_balance)
+      );
+      const totalAfter = roundCents(totalBefore - installment);
       const nextRemaining = Math.max(0, loan.remaining_installments - 1);
       const nextStatus = nextRemaining === 0 ? "paid" : "active";
       const nextDue =
         nextRemaining === 0
           ? null
-          : addDaysToLocalDate(
+          : addLoanPeriodToDate(
               loan.next_due_date || todayLocalDateInput(),
-              7
+              targetWallet.loan_period_type ?? "weekly"
             );
 
       const { error: walletError } = await supabase
@@ -292,6 +315,12 @@ export function AdminKidsWalletPanel({
           source_or_bucket: "spendable",
           item_description: `${kw.loanSheetTitle}: ${loan.item_name}`,
           transaction_date: todayLocalDateInput(),
+          tithing_delta: 0,
+          charity_delta: 0,
+          savings_delta: 0,
+          spendable_delta: -installment,
+          balance_before: totalBefore,
+          balance_after: totalAfter,
         });
 
       if (txError) throw txError;
