@@ -396,9 +396,9 @@ export type WalletSourceOrBucket = WalletSpendBucket | WalletIncomeSource;
 
 export type MiniLoanStatus = "pending" | "active" | "paid" | "declined";
 
-export type LoanInstallmentOption = 2 | 4 | 6 | 8;
+export type LoanInstallmentOption = number;
 
-export type LoanPeriodType = "weekly" | "biweekly" | "monthly";
+export type LoanPeriodType = "daily" | "weekly" | "biweekly" | "monthly";
 
 export interface KidWallet {
   id: string;
@@ -451,7 +451,8 @@ export interface MiniLoan {
   item_name: string;
   principal_amount: number;
   interest_rate: number;
-  total_installments: LoanInstallmentOption;
+  total_installments: number;
+  period_type?: LoanPeriodType;
   installment_amount: number;
   total_repayment: number;
   remaining_installments: number;

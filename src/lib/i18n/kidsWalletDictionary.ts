@@ -243,16 +243,19 @@ const en: KidsWalletDictionary = {
   settingsInterestRateLabel: "Mini-Loan Interest Rate (%)",
   settingsPeriodLabel: "Installment Period",
   periodOptions: {
-    weekly: "Weekly",
+    daily: "Days",
+    weekly: "Weeks",
     biweekly: "Bi-Weekly",
-    monthly: "Monthly",
+    monthly: "Months",
   },
   periodShortSuffix: {
+    daily: "/day",
     weekly: "/wk",
     biweekly: "/2wk",
     monthly: "/mo",
   },
   periodPlural: {
+    daily: "days",
     weekly: "weeks",
     biweekly: "bi-weeks",
     monthly: "months",
@@ -288,13 +291,15 @@ const en: KidsWalletDictionary = {
   loanItemLabel: "What are you buying?",
   loanItemPlaceholder: "e.g., Bike, Skateboard, Video game...",
   loanAmountLabel: "Amount needed",
-  loanTermLabel: "Repayment plan",
+  loanTermLabel: "Installments & Period",
   termShort: (n, period) =>
-    period === "monthly"
-      ? `${n} mo`
-      : period === "biweekly"
-        ? `${n}×2w`
-        : `${n} wks`,
+    period === "daily"
+      ? `${n} d`
+      : period === "monthly"
+        ? `${n} mo`
+        : period === "biweekly"
+          ? `${n}×2w`
+          : `${n} wks`,
   realityCheckTitle: "Borrow Now vs. Save First",
   borrowNowLabel: "Borrow Now",
   borrowNowLine: (payment, suffix, count, unitPlural, total, extra) =>
@@ -416,16 +421,19 @@ const es: KidsWalletDictionary = {
   settingsInterestRateLabel: "Tasa de Interés del Préstamo (%)",
   settingsPeriodLabel: "Frecuencia de Pago",
   periodOptions: {
-    weekly: "Semanal",
+    daily: "Días",
+    weekly: "Semanas",
     biweekly: "Quincenal",
-    monthly: "Mensual",
+    monthly: "Meses",
   },
   periodShortSuffix: {
+    daily: "/día",
     weekly: "/sem",
     biweekly: "/2sem",
     monthly: "/mes",
   },
   periodPlural: {
+    daily: "días",
     weekly: "semanas",
     biweekly: "quincenas",
     monthly: "meses",
@@ -461,13 +469,15 @@ const es: KidsWalletDictionary = {
   loanItemLabel: "¿Qué quieres comprar?",
   loanItemPlaceholder: "ej., Bicicleta, Patineta, Videojuego...",
   loanAmountLabel: "Monto necesario",
-  loanTermLabel: "Plan de pagos",
+  loanTermLabel: "Cuotas y período",
   termShort: (n, period) =>
-    period === "monthly"
-      ? `${n} mes`
-      : period === "biweekly"
-        ? `${n}×2s`
-        : `${n} sem`,
+    period === "daily"
+      ? `${n} d`
+      : period === "monthly"
+        ? `${n} mes`
+        : period === "biweekly"
+          ? `${n}×2s`
+          : `${n} sem`,
   realityCheckTitle: "Pedir Prestado vs. Ahorrar Primero",
   borrowNowLabel: "Pedir Ahora",
   borrowNowLine: (payment, suffix, count, unitPlural, total, extra) =>

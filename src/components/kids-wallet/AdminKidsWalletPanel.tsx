@@ -24,10 +24,9 @@ import {
   collectHouseholdSurnames,
   extractMemberFirstName,
 } from "@/lib/memberName";
+import { extractSupabaseError } from "@/lib/supabase/errors";
 import { getWalletTotalBalance, safeInsertWalletTx } from "@/lib/walletSync";
 import type { KidWallet, MiniLoan } from "@/types/database";
-
-const INTEREST_PRESETS = [5, 10, 15] as const;
 
 export function AdminKidsWalletPanel({
   mode = "full",
@@ -46,9 +45,15 @@ export function AdminKidsWalletPanel({
   const [loans, setLoans] = useState<MiniLoan[]>([]);
   const [busyLoanId, setBusyLoanId] = useState<string | null>(null);
   const [savingRate, setSavingRate] = useState(false);
+  const [rateDraft, setRateDraft] = useState<string | null>(null);
   const [creatingForUserId, setCreatingForUserId] = useState<string | null>(
     null
   );
+
+  const displayedRateDraft =
+    rateDraft !== null
+      ? rateDraft
+      : String(moduleSettings.kids_loan_interest_rate ?? 10);
 
   const loadAdminData = useCallback(async () => {
     await Promise.resolve();
@@ -143,16 +148,18 @@ export function AdminKidsWalletPanel({
     return map;
   }, [loans]);
 
-  const handleSetInterestRate = async (rate: number) => {
+  const handleSaveInterestRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = roundCents(
+      Math.max(0, Math.min(100, Number(displayedRateDraft) || 0))
+    );
     setSavingRate(true);
     try {
-      await updateModuleSettings({ kids_loan_interest_rate: rate });
+      await updateModuleSettings({ kids_loan_interest_rate: parsed });
+      setRateDraft(null);
       showToast(t.family.modules.savedToast, "success");
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setSavingRate(false);
     }
@@ -170,10 +177,7 @@ export function AdminKidsWalletPanel({
       if (error) throw error;
       await loadAdminData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setCreatingForUserId(null);
     }
@@ -429,38 +433,54 @@ export function AdminKidsWalletPanel({
   // Full Admin Control Panel inside Family Screen
   return (
     <div className="mt-3 space-y-3 border-t border-black/[0.06] pt-3">
-      {/* Default Loan Interest Rate Config */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] px-3 py-2.5">
-        <div>
-          <p className="text-xs font-semibold text-[#1A1816]">
+      {/* Default Loan Interest Rate Config (Custom Numeric Input) */}
+      <form
+        onSubmit={handleSaveInterestRate}
+        className="flex flex-col gap-2.5 rounded-xl bg-[#FAF8F5] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0">
+          <label
+            htmlFor="admin-default-loan-rate"
+            className="block text-xs font-semibold text-[#1A1816]"
+          >
             {kw.admin.interestRateLabel}
-          </p>
+          </label>
           <p className="text-[11px] text-[#78726A]">
             {kw.admin.interestRateHint}
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-xl bg-[#EFECE6] p-1">
-          {INTEREST_PRESETS.map((rate) => {
-            const selected = Number(moduleSettings.kids_loan_interest_rate) === rate;
-            return (
-              <button
-                key={rate}
-                type="button"
-                disabled={savingRate}
-                onClick={() => void handleSetInterestRate(rate)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums transition cursor-pointer disabled:opacity-60 ${
-                  selected
-                    ? "bg-[#2C4C3B] text-white shadow-xs"
-                    : "text-[#524D47] hover:bg-white/70"
-                }`}
-              >
-                {rate}%
-              </button>
-            );
-          })}
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="relative w-24">
+            <input
+              id="admin-default-loan-rate"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              step="0.5"
+              required
+              value={displayedRateDraft}
+              onChange={(e) => setRateDraft(e.target.value)}
+              className="input-base w-full py-1.5 pr-6 text-right font-semibold tabular-nums"
+            />
+            <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs font-semibold text-[#6B655E]">
+              %
+            </span>
+          </div>
+          <button
+            type="submit"
+            disabled={savingRate}
+            className="btn-primary px-3 py-1.5 text-xs"
+          >
+            {savingRate ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              t.common.save
+            )}
+          </button>
         </div>
-      </div>
+      </form>
 
       {/* Pending Loan Requests */}
       <div>

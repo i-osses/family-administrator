@@ -1,4 +1,4 @@
-import type { LoanInstallmentOption, LoanPeriodType } from "@/types/database";
+import type { LoanPeriodType } from "@/types/database";
 
 export function roundCents(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
@@ -33,7 +33,8 @@ export function addLoanPeriodToDate(
       "0"
     )}-${String(dt.getDate()).padStart(2, "0")}`;
   }
-  const days = periodType === "biweekly" ? 14 : 7;
+  const days =
+    periodType === "daily" ? 1 : periodType === "biweekly" ? 14 : 7;
   return addDaysToLocalDate(baseDateStr, days);
 }
 
@@ -67,7 +68,7 @@ export function calculateKidsIncomeSplit(
 export interface MiniLoanSimulation {
   principal: number;
   interestRatePct: number;
-  totalInstallments: LoanInstallmentOption;
+  totalInstallments: number;
   periodType: LoanPeriodType;
   extraInterest: number;
   totalRepayment: number;
@@ -78,7 +79,7 @@ export interface MiniLoanSimulation {
 export function calculateMiniLoanSimulation(
   principalAmount: number,
   interestRatePct: number,
-  totalInstallments: LoanInstallmentOption,
+  totalInstallments: number,
   periodType: LoanPeriodType = "weekly"
 ): MiniLoanSimulation {
   const principal =
@@ -88,25 +89,23 @@ export function calculateMiniLoanSimulation(
   const safeRate =
     Number.isFinite(interestRatePct) && interestRatePct >= 0
       ? interestRatePct
-      : 10;
+      : 0;
+  const safeInstallments =
+    Number.isFinite(totalInstallments) && totalInstallments >= 1
+      ? Math.min(365, Math.floor(totalInstallments))
+      : 1;
 
   const extraInterest = roundCents(
-    principal * (safeRate / 100) * totalInstallments
+    principal * (safeRate / 100) * safeInstallments
   );
   const totalRepayment = roundCents(principal + extraInterest);
-  const installmentPayment =
-    totalInstallments > 0
-      ? roundCents(totalRepayment / totalInstallments)
-      : totalRepayment;
-  const saveFirstPayment =
-    totalInstallments > 0
-      ? roundCents(principal / totalInstallments)
-      : principal;
+  const installmentPayment = roundCents(totalRepayment / safeInstallments);
+  const saveFirstPayment = roundCents(principal / safeInstallments);
 
   return {
     principal,
     interestRatePct: safeRate,
-    totalInstallments,
+    totalInstallments: safeInstallments,
     periodType,
     extraInterest,
     totalRepayment,

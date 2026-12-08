@@ -8,8 +8,6 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { getSupabaseEnv } from "@/lib/supabase/config";
 import type { Language } from "@/types/database";
 import { dictionaries, type Dictionary } from "./dictionaries";
 import {
@@ -56,102 +54,27 @@ export function LanguageProvider({
   children: React.ReactNode;
   initialLanguage?: Language;
 }) {
-  const [language, setLanguageState] = useState<Language>(initialLanguage);
-
-  // Sync from localStorage and Supabase profile asynchronously after hydration
-  useEffect(() => {
-    let cancelled = false;
-
-    const syncLanguage = async () => {
-      await Promise.resolve();
-      if (cancelled) return;
-
-      try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved === "en" || saved === "es") {
-          setLanguageState(saved);
-        }
-      } catch {
-        // Ignore storage access errors
-      }
-
-      const { isConfigured } = getSupabaseEnv();
-      if (!isConfigured) return;
-
-      try {
-        const supabase = createClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (!user || cancelled) return;
-
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("preferred_language")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (
-          !cancelled &&
-          (profile?.preferred_language === "en" ||
-            profile?.preferred_language === "es")
-        ) {
-          setLanguageState(profile.preferred_language);
-          try {
-            window.localStorage.setItem(
-              STORAGE_KEY,
-              profile.preferred_language
-            );
-          } catch {
-            // Ignore
-          }
-        }
-      } catch {
-        // Ignore network/auth check errors on public pages
-      }
-    };
-
-    void syncLanguage();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  void initialLanguage;
+  const [language] = useState<Language>("en");
 
   useEffect(() => {
-    document.documentElement.lang = language;
-  }, [language]);
-
-  const setLanguage = useCallback((nextLang: Language) => {
-    setLanguageState(nextLang);
+    document.documentElement.lang = "en";
     try {
-      window.localStorage.setItem(STORAGE_KEY, nextLang);
+      window.localStorage.setItem(STORAGE_KEY, "en");
     } catch {
       // Ignore storage errors
     }
+  }, []);
 
-    const { isConfigured } = getSupabaseEnv();
-    if (!isConfigured) return;
-
-    const supabase = createClient();
-    supabase.auth
-      .getUser()
-      .then(async ({ data: { user } }) => {
-        if (!user) return;
-        await supabase
-          .from("profiles")
-          .update({ preferred_language: nextLang })
-          .eq("id", user.id);
-      })
-      .catch(() => {
-        // Ignore profile update errors
-      });
+  const setLanguage = useCallback((nextLang: Language) => {
+    void nextLang;
   }, []);
 
   const toggleLanguage = useCallback(() => {
-    setLanguage(language === "en" ? "es" : "en");
-  }, [language, setLanguage]);
+    // Language switcher intentionally disabled for now
+  }, []);
 
-  const locale = language === "es" ? "es-ES" : "en-US";
+  const locale = "en-US";
   const t = dictionaries[language];
   const tv = extendedDictionaries[language];
 

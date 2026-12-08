@@ -6,7 +6,6 @@ import {
   AlertCircle,
   ArrowRight,
   Bell,
-  Cake,
   CalendarDays,
   CheckSquare,
   Clock,
@@ -33,10 +32,6 @@ import {
   resolveCategoryColor,
 } from "@/lib/constants";
 import {
-  buildUnifiedBirthdays,
-  formatBirthdayCountdown,
-} from "@/lib/birthdays";
-import {
   autoRecoverLegacyBudgetToWallet,
   getOrCreatePersonalWallet,
   getWalletTotalBalance,
@@ -48,7 +43,6 @@ import {
 import type {
   BudgetEntry,
   CalendarEvent,
-  FamilyBirthday,
   FamilyFeedPost,
   FamilyGoal,
   KidWallet,
@@ -80,7 +74,6 @@ export default function DashboardOverviewPage() {
 
   const [loadingData, setLoadingData] = useState(false);
   const [upcomingEvents, setUpcomingEvents] = useState<CalendarEvent[]>([]);
-  const [customBirthdays, setCustomBirthdays] = useState<FamilyBirthday[]>([]);
   const [latestPost, setLatestPost] = useState<FamilyFeedPost | null>(null);
   const [activeGoal, setActiveGoal] = useState<FamilyGoal | null>(null);
   const [activeGoalCount, setActiveGoalCount] = useState<number>(0);
@@ -97,7 +90,6 @@ export default function DashboardOverviewPage() {
 
       if (!activeFamily) {
         setUpcomingEvents([]);
-        setCustomBirthdays([]);
         setLatestPost(null);
         setActiveGoal(null);
         setActiveGoalCount(0);
@@ -136,7 +128,6 @@ export default function DashboardOverviewPage() {
 
         const [
           eventsRes,
-          birthdaysRes,
           feedRes,
           goalsRes,
           goalPostsRes,
@@ -155,10 +146,6 @@ export default function DashboardOverviewPage() {
                 .order("start_time", { ascending: true })
                 .limit(6)
             : Promise.resolve({ data: [] }),
-          supabase
-            .from("family_birthdays")
-            .select("*")
-            .eq("family_id", activeFamily.id),
           moduleSettings.show_family_feed
             ? supabase
                 .from("family_feed_posts")
@@ -211,9 +198,6 @@ export default function DashboardOverviewPage() {
         if (cancelled) return;
 
         setUpcomingEvents((eventsRes.data as CalendarEvent[]) ?? []);
-        if (!("error" in birthdaysRes) || !birthdaysRes.error) {
-          setCustomBirthdays((birthdaysRes.data as FamilyBirthday[]) ?? []);
-        }
         const posts = (feedRes.data as FamilyFeedPost[]) ?? [];
         setLatestPost(posts[0] ?? null);
         const goals = (goalsRes.data as FamilyGoal[]) ?? [];
@@ -350,14 +334,6 @@ export default function DashboardOverviewPage() {
         ])
       ),
     [members, activeFamily?.name, householdSurnames, t.common.unknownMember]
-  );
-
-  const upcomingBirthdaysSoon = useMemo(
-    () =>
-      buildUnifiedBirthdays(members, customBirthdays)
-        .filter((b) => b.daysUntil <= 14)
-        .slice(0, 3),
-    [members, customBirthdays]
   );
 
   if (loadingFamilies) {
@@ -564,58 +540,18 @@ export default function DashboardOverviewPage() {
           <div className="mt-2.5">
             {loadingData ? (
               <SkeletonList rows={2} />
-            ) : agendaList.length === 0 && upcomingBirthdaysSoon.length === 0 ? (
+            ) : agendaList.length === 0 ? (
               <div className="flex items-center justify-between rounded-xl bg-[#FAF8F5] px-3 py-2.5 text-xs text-[#78726A]">
                 <span>{t.overview.noUpcomingEvents}</span>
                 <Link
                   href="/dashboard/calendar?new=1"
                   className="font-semibold text-[#2C4C3B] hover:underline"
                 >
-                  + {language === "es" ? "Agregar" : "Add"}
+                  + Add
                 </Link>
               </div>
             ) : (
               <ul className="divide-y divide-black/[0.06]">
-                {/* Upcoming Family Birthdays within 14 days */}
-                {upcomingBirthdaysSoon.map((b) => (
-                  <li
-                    key={b.id}
-                    className="flex items-center justify-between gap-2.5 py-2 first:pt-0 last:pb-0"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#FAF4E6] text-[#B27E22]">
-                        <Cake className="h-3.5 w-3.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[#1A1816]">
-                          {language === "es"
-                            ? `Cumpleaños de ${b.name}`
-                            : `${b.name}'s Birthday`}
-                        </p>
-                        <p className="text-[11px] text-[#78726A]">
-                          {formatDate(b.nextOccurrence, {
-                            month: "short",
-                            day: "numeric",
-                          })}
-                          {b.turningAge > 0 &&
-                            (language === "es"
-                              ? ` · Cumple ${b.turningAge}`
-                              : ` · Turns ${b.turningAge}`)}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
-                        b.daysUntil === 0
-                          ? "bg-[#2C4C3B] text-white"
-                          : "bg-[#FAF4E6] text-[#855F1C]"
-                      }`}
-                    >
-                      {formatBirthdayCountdown(b.daysUntil, language)}
-                    </span>
-                  </li>
-                ))}
-
                 {/* Scheduled Events & Reminders */}
                 {agendaList.map((event) => {
                   const memberId = event.assigned_to || event.created_by;

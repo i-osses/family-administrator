@@ -19,6 +19,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { extractSupabaseError } from "@/lib/supabase/errors";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { getKidsWalletDictionary } from "@/lib/i18n/kidsWalletDictionary";
 import { useFamily } from "@/components/dashboard/FamilyProvider";
@@ -54,7 +55,6 @@ import {
 } from "@/lib/kidsWallet";
 import type {
   KidWallet,
-  LoanInstallmentOption,
   LoanPeriodType,
   MiniLoan,
   WalletIncomeSource,
@@ -63,7 +63,6 @@ import type {
   WalletTransaction,
 } from "@/types/database";
 
-const INSTALLMENT_OPTIONS: LoanInstallmentOption[] = [2, 4, 6, 8];
 const SPEND_BUCKETS: WalletSpendBucket[] = [
   "spendable",
   "tithing",
@@ -79,7 +78,7 @@ const INCOME_SOURCES: WalletIncomeSource[] = [
   "gift",
   "other",
 ];
-const PERIOD_OPTIONS: LoanPeriodType[] = ["weekly", "biweekly", "monthly"];
+const PERIOD_OPTIONS: LoanPeriodType[] = ["daily", "weekly", "monthly"];
 
 function normalizeWallet(
   row: KidWallet,
@@ -91,7 +90,9 @@ function normalizeWallet(
       ? Number(row.loan_interest_rate)
       : fallbackInterestRate;
   const period: LoanPeriodType =
-    row.loan_period_type === "biweekly" || row.loan_period_type === "monthly"
+    row.loan_period_type === "daily" ||
+    row.loan_period_type === "biweekly" ||
+    row.loan_period_type === "monthly"
       ? row.loan_period_type
       : "weekly";
 
@@ -213,12 +214,14 @@ export function KidsStewardshipWallet({
   const [allocateDate, setAllocateDate] = useState(todayLocalDateInput);
   const [savingAllocate, setSavingAllocate] = useState(false);
 
-  // Bank of Mom & Dad Mini-Loan modal
+  // Bank of Mom & Dad Mini-Loan modal (user-typed custom rate, installments, and Days/Weeks/Months)
   const [loanOpen, setLoanOpen] = useState(false);
   const [loanItemName, setLoanItemName] = useState("");
   const [loanAmount, setLoanAmount] = useState("");
-  const [loanInstallments, setLoanInstallments] =
-    useState<LoanInstallmentOption>(4);
+  const [loanRateInput, setLoanRateInput] = useState("10");
+  const [loanInstallmentsInput, setLoanInstallmentsInput] = useState("4");
+  const [loanPeriodInput, setLoanPeriodInput] =
+    useState<LoanPeriodType>("weekly");
   const [savingLoan, setSavingLoan] = useState(false);
 
   // Settings / Rates modal (Tithing + Savings + Investments + Spendable = 100%)
@@ -442,14 +445,23 @@ export function KidsStewardshipWallet({
   const walletLoanPeriod: LoanPeriodType =
     wallet?.loan_period_type ?? "weekly";
 
+  const parsedLoanRate = Math.max(
+    0,
+    Math.min(100, Number(loanRateInput) || 0)
+  );
+  const parsedLoanInstallments = Math.max(
+    1,
+    Math.min(365, Math.floor(Number(loanInstallmentsInput) || 1))
+  );
+
   const loanSim = useMemo(() => {
     return calculateMiniLoanSimulation(
       Number(loanAmount),
-      walletInterestRate,
-      loanInstallments,
-      walletLoanPeriod
+      parsedLoanRate,
+      parsedLoanInstallments,
+      loanPeriodInput
     );
-  }, [loanAmount, walletInterestRate, loanInstallments, walletLoanPeriod]);
+  }, [loanAmount, parsedLoanRate, parsedLoanInstallments, loanPeriodInput]);
 
   const settingsSum = useMemo(() => {
     return roundCents(
@@ -494,7 +506,11 @@ export function KidsStewardshipWallet({
   const openLoanSheet = () => {
     setLoanItemName("");
     setLoanAmount("");
-    setLoanInstallments(4);
+    setLoanRateInput(String(walletInterestRate));
+    setLoanInstallmentsInput("4");
+    setLoanPeriodInput(
+      walletLoanPeriod === "biweekly" ? "weekly" : walletLoanPeriod
+    );
     setLoanOpen(true);
   };
 
@@ -505,7 +521,9 @@ export function KidsStewardshipWallet({
     setInvestmentsPctDraft(String(getWalletInvestmentsPct(wallet)));
     setSpendablePctDraft(String(wallet.spendable_pct));
     setLoanRateDraft(String(walletInterestRate));
-    setLoanPeriodDraft(walletLoanPeriod);
+    setLoanPeriodDraft(
+      walletLoanPeriod === "biweekly" ? "weekly" : walletLoanPeriod
+    );
     setSettingsOpen(true);
   };
 
@@ -557,6 +575,8 @@ export function KidsStewardshipWallet({
         .eq("id", wallet.id);
 
       if (error && isSchemaFallbackError(error)) {
+        const safePeriod =
+          loanPeriodDraft === "daily" ? "weekly" : loanPeriodDraft;
         const retry = await supabase
           .from("kid_wallets")
           .update({
@@ -565,7 +585,7 @@ export function KidsStewardshipWallet({
             savings_pct: sPct,
             spendable_pct: spPct,
             loan_interest_rate: rate,
-            loan_period_type: loanPeriodDraft,
+            loan_period_type: safePeriod,
             updated_at: new Date().toISOString(),
           })
           .eq("id", wallet.id);
@@ -582,10 +602,7 @@ export function KidsStewardshipWallet({
       showToast(kw.settingsSavedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setSavingSettings(false);
     }
@@ -705,10 +722,7 @@ export function KidsStewardshipWallet({
       showToast(kw.spendSavedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setSavingSpend(false);
     }
@@ -793,10 +807,7 @@ export function KidsStewardshipWallet({
       showToast(kw.allocateSavedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setSavingAllocate(false);
     }
@@ -905,10 +916,7 @@ export function KidsStewardshipWallet({
       showToast(kw.incomeSavedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setSavingIncome(false);
     }
@@ -923,15 +931,15 @@ export function KidsStewardshipWallet({
 
     const sim = calculateMiniLoanSimulation(
       principal,
-      walletInterestRate,
-      loanInstallments,
-      walletLoanPeriod
+      parsedLoanRate,
+      parsedLoanInstallments,
+      loanPeriodInput
     );
 
     setSavingLoan(true);
     try {
       const supabase = createClient();
-      const { error } = await supabase.from("mini_loans").insert({
+      const baseLoanPayload = {
         wallet_id: wallet.id,
         household_id: activeFamily.id,
         item_name: item,
@@ -941,8 +949,18 @@ export function KidsStewardshipWallet({
         installment_amount: sim.installmentPayment,
         total_repayment: sim.totalRepayment,
         remaining_installments: sim.totalInstallments,
-        status: "pending",
+        status: "pending" as const,
+      };
+
+      let { error } = await supabase.from("mini_loans").insert({
+        ...baseLoanPayload,
+        period_type: sim.periodType,
       });
+
+      if (error && isSchemaFallbackError(error)) {
+        const retry = await supabase.from("mini_loans").insert(baseLoanPayload);
+        error = retry.error;
+      }
 
       if (error) throw error;
 
@@ -950,10 +968,9 @@ export function KidsStewardshipWallet({
       showToast(kw.loanRequestedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      const parsed = extractSupabaseError(err, t.errors.generic);
+      console.error("[Wallet] Submit loan error:", parsed, err);
+      showToast(parsed.message, "error");
     } finally {
       setSavingLoan(false);
     }
@@ -980,7 +997,7 @@ export function KidsStewardshipWallet({
           ? null
           : addLoanPeriodToDate(
               loan.next_due_date || todayLocalDateInput(),
-              walletLoanPeriod
+              loan.period_type ?? walletLoanPeriod
             );
 
       const { error: walletError } = await supabase
@@ -1030,10 +1047,7 @@ export function KidsStewardshipWallet({
       showToast(kw.loanPaymentToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setPayingLoanId(null);
     }
@@ -1071,10 +1085,7 @@ export function KidsStewardshipWallet({
       showToast(kw.receiptUpdatedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setSavingTxEdit(false);
     }
@@ -1110,10 +1121,7 @@ export function KidsStewardshipWallet({
       showToast(kw.receiptDeletedToast, "success");
       await loadWalletData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      showToast(extractSupabaseError(err, t.errors.generic).message, "error");
     } finally {
       setDeletingTx(false);
     }
@@ -1986,33 +1994,71 @@ export function KidsStewardshipWallet({
             </div>
           </div>
 
-          <div className="min-w-0">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#524D47]">
-                {kw.loanTermLabel} ({kw.periodOptions[walletLoanPeriod]})
-              </span>
-              <span className="text-[11px] font-semibold tabular-nums text-[#78726A]">
-                {walletInterestRate}%{kw.periodShortSuffix[walletLoanPeriod]}
-              </span>
+          {/* Custom Interest Rate %, Installment Count, and Period Unit (Days | Weeks | Months) */}
+          <div className="grid w-full max-w-full grid-cols-3 gap-2">
+            <div className="min-w-0">
+              <label
+                htmlFor="kids-loan-rate"
+                className="mb-1 block truncate text-xs font-semibold text-[#524D47]"
+              >
+                Interest (%)
+              </label>
+              <input
+                id="kids-loan-rate"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={100}
+                step="0.5"
+                required
+                value={loanRateInput}
+                onChange={(e) => setLoanRateInput(e.target.value)}
+                className="input-base font-semibold tabular-nums"
+              />
             </div>
-            <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-[#EFECE6] p-1">
-              {INSTALLMENT_OPTIONS.map((count) => {
-                const selected = loanInstallments === count;
-                return (
-                  <button
-                    key={count}
-                    type="button"
-                    onClick={() => setLoanInstallments(count)}
-                    className={`rounded-lg py-2 text-xs font-bold tabular-nums transition cursor-pointer ${
-                      selected
-                        ? "bg-[#2C4C3B] text-white shadow-xs"
-                        : "text-[#524D47] hover:bg-white/70"
-                    }`}
-                  >
-                    {kw.termShort(count, walletLoanPeriod)}
-                  </button>
-                );
-              })}
+
+            <div className="min-w-0">
+              <label
+                htmlFor="kids-loan-installments"
+                className="mb-1 block truncate text-xs font-semibold text-[#524D47]"
+              >
+                Installments
+              </label>
+              <input
+                id="kids-loan-installments"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={365}
+                step="1"
+                required
+                value={loanInstallmentsInput}
+                onChange={(e) => setLoanInstallmentsInput(e.target.value)}
+                className="input-base font-semibold tabular-nums"
+              />
+            </div>
+
+            <div className="min-w-0">
+              <label
+                htmlFor="kids-loan-period"
+                className="mb-1 block truncate text-xs font-semibold text-[#524D47]"
+              >
+                Period
+              </label>
+              <select
+                id="kids-loan-period"
+                value={loanPeriodInput}
+                onChange={(e) =>
+                  setLoanPeriodInput(e.target.value as LoanPeriodType)
+                }
+                className="input-base font-semibold"
+              >
+                {PERIOD_OPTIONS.map((period) => (
+                  <option key={period} value={period}>
+                    {kw.periodOptions[period]}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -2033,9 +2079,9 @@ export function KidsStewardshipWallet({
                 <p className="mt-0.5 font-semibold tabular-nums text-[#1A1816]">
                   {kw.borrowNowLine(
                     formatCurrency(loanSim.installmentPayment),
-                    kw.periodShortSuffix[walletLoanPeriod],
+                    kw.periodShortSuffix[loanPeriodInput],
                     loanSim.totalInstallments,
-                    kw.periodPlural[walletLoanPeriod],
+                    kw.periodPlural[loanPeriodInput],
                     formatCurrency(loanSim.totalRepayment),
                     formatCurrency(loanSim.extraInterest)
                   )}
@@ -2049,9 +2095,9 @@ export function KidsStewardshipWallet({
                 <p className="mt-0.5 font-semibold tabular-nums text-[#1A1816]">
                   {kw.saveFirstLine(
                     formatCurrency(loanSim.saveFirstPayment),
-                    kw.periodShortSuffix[walletLoanPeriod],
+                    kw.periodShortSuffix[loanPeriodInput],
                     loanSim.totalInstallments,
-                    kw.periodPlural[walletLoanPeriod],
+                    kw.periodPlural[loanPeriodInput],
                     formatCurrency(loanSim.principal),
                     formatCurrency(loanSim.extraInterest)
                   )}

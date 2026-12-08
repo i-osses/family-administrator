@@ -2133,4 +2133,56 @@ BEGIN
 END;
 $$;
 
+ALTER TABLE public.mini_loans
+  ADD COLUMN IF NOT EXISTS period_type text NOT NULL DEFAULT 'weekly';
+
+DO $$
+DECLARE
+  v_constraint text;
+BEGIN
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.mini_loans'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%total_installments%'
+      AND pg_get_constraintdef(oid) NOT ILIKE '%remaining_installments%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.mini_loans DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.mini_loans
+    ADD CONSTRAINT mini_loans_total_installments_check
+    CHECK (total_installments >= 1 AND total_installments <= 365);
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.mini_loans'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%period_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.mini_loans DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.mini_loans
+    ADD CONSTRAINT mini_loans_period_type_check
+    CHECK (period_type IN ('daily', 'weekly', 'biweekly', 'monthly'));
+
+  FOR v_constraint IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.kid_wallets'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%loan_period_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.kid_wallets DROP CONSTRAINT IF EXISTS %I', v_constraint);
+  END LOOP;
+
+  ALTER TABLE public.kid_wallets
+    ADD CONSTRAINT kid_wallets_loan_period_type_check
+    CHECK (loan_period_type IN ('daily', 'weekly', 'biweekly', 'monthly'));
+END;
+$$;
+
 NOTIFY pgrst, 'reload schema';
