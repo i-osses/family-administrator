@@ -788,12 +788,101 @@ export default function CalendarPage() {
     return `Every ${n} ${unitEn}`;
   };
 
+  const extractSupabaseError = (
+    err: unknown,
+    fallback: string
+  ): {
+    message: string;
+    code?: string;
+    details?: string;
+    hint?: string;
+  } => {
+    if (err && typeof err === "object") {
+      const rec = err as {
+        message?: unknown;
+        code?: unknown;
+        details?: unknown;
+        hint?: unknown;
+      };
+      const rawMsg =
+        typeof rec.message === "string" && rec.message.trim().length > 0
+          ? rec.message.trim()
+          : null;
+      const code = typeof rec.code === "string" ? rec.code : undefined;
+      const details =
+        typeof rec.details === "string" && rec.details.trim().length > 0
+          ? rec.details.trim()
+          : undefined;
+      const hint =
+        typeof rec.hint === "string" && rec.hint.trim().length > 0
+          ? rec.hint.trim()
+          : undefined;
+      if (rawMsg) {
+        return { message: rawMsg, code, details, hint };
+      }
+    }
+    if (err instanceof Error && err.message.trim().length > 0) {
+      return { message: err.message.trim() };
+    }
+    if (typeof err === "string" && err.trim().length > 0) {
+      return { message: err.trim() };
+    }
+    return { message: fallback };
+  };
+
+  const isMissingColumnError = (
+    err: { code?: string; message?: string } | null
+  ): boolean => {
+    if (!err) return false;
+    return (
+      err.code === "42703" ||
+      err.code === "PGRST204" ||
+      Boolean(
+        err.message &&
+          /column .* does not exist|could not find .* column/i.test(err.message)
+      )
+    );
+  };
+
+  const isCheckConstraintError = (
+    err: { code?: string; message?: string } | null
+  ): boolean => {
+    if (!err) return false;
+    return (
+      err.code === "23514" ||
+      Boolean(err.message && /violates check constraint/i.test(err.message))
+    );
+  };
+
+  const mapCategoryToLegacyEnum = (rawCat: string): string => {
+    const lower = rawCat.trim().toLowerCase();
+    if (lower === "family" || lower === "familia") return "family";
+    if (lower === "school" || lower === "escuela") return "school";
+    if (lower === "health" || lower === "salud") return "health";
+    if (lower === "chores" || lower === "tareas") return "chores";
+    if (
+      lower === "birthday" ||
+      lower === "cumpleaños" ||
+      lower === "celebration"
+    ) {
+      return "celebration";
+    }
+    if (lower === "travel" || lower === "viaje") return "travel";
+    return "other";
+  };
+
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeFamily || !title.trim() || !eventDate) return;
 
     const [y, m, d] = eventDate.split("-").map(Number);
     if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+      showToast(
+        language === "es"
+          ? "Por favor selecciona una fecha válida."
+          : "Please choose a valid date.",
+        "error"
+      );
       return;
     }
 
@@ -801,7 +890,7 @@ export default function CalendarPage() {
     let endIso: Date;
     if (isAllDay) {
       startIso = new Date(y, m - 1, d, 0, 0, 0);
-      endIso = new Date(y, m - 1, d, 23, 59, 0);
+      endIso = new Date(y, m - 1, d, 23, 59, 59);
     } else {
       const [hh, mm] = (eventTime || "10:00").split(":").map(Number);
       startIso = new Date(
@@ -813,6 +902,20 @@ export default function CalendarPage() {
         0
       );
       endIso = new Date(startIso.getTime() + 60 * 60 * 1000);
+    }
+
+    if (
+      Number.isNaN(startIso.getTime()) ||
+      Number.isNaN(endIso.getTime()) ||
+      endIso.getTime() < startIso.getTime()
+    ) {
+      showToast(
+        language === "es"
+          ? "Fecha u hora inválida."
+          : "Invalid start or end time.",
+        "error"
+      );
+      return;
     }
 
     const chosenColor =
@@ -830,71 +933,114 @@ export default function CalendarPage() {
     setSaving(true);
     try {
       const supabase = createClient();
-      const basePayload = {
+
+      const corePayload = {
         family_id: activeFamily.id,
         title: title.trim(),
         description: description.trim() || null,
         start_time: startIso.toISOString(),
         end_time: endIso.toISOString(),
         category: category.trim() || "Family",
+        assigned_to: null as string | null,
+      };
+
+      const basePayload = {
+        ...corePayload,
         category_color: chosenColor,
         visibility,
         recurrence_rule: recurrenceRule,
         recurrence_days: recurrenceRule === "weekly" ? recurrenceDays : [],
-        recurrence_end_date: null,
-        assigned_to: null,
+        recurrence_end_date: null as string | null,
       };
+
       const extendedPayload = {
         ...basePayload,
         recurrence_interval: recurrenceRule === "none" ? 1 : parsedInterval,
         event_kind: eventKind,
       };
 
-      if (editingEvent) {
-        let { error } = await supabase
-          .from("calendar_events")
-          .update(extendedPayload)
-          .eq("id", editingEvent.id);
-        if (error && (error.code === "42703" || error.code === "PGRST204")) {
-          const retry = await supabase
+      const runMutation = async (payload: Record<string, unknown>) => {
+        if (editingEvent) {
+          return supabase
             .from("calendar_events")
-            .update({
-              ...basePayload,
-              recurrence_rule:
-                recurrenceRule === "yearly" ? "monthly" : recurrenceRule,
-            })
+            .update(payload)
             .eq("id", editingEvent.id);
-          error = retry.error;
         }
-        if (error) throw error;
-        showToast(t.calendar.eventUpdatedToast, "success");
-      } else {
-        let { error } = await supabase.from("calendar_events").insert({
-          ...extendedPayload,
+        return supabase.from("calendar_events").insert({
+          ...payload,
           created_by: profile.id,
         });
+      };
 
-        if (error && (error.code === "42703" || error.code === "PGRST204")) {
-          const retry = await supabase.from("calendar_events").insert({
-            ...basePayload,
-            recurrence_rule:
-              recurrenceRule === "yearly" ? "monthly" : recurrenceRule,
-            created_by: profile.id,
-          });
-          error = retry.error;
-        }
-        if (error) throw error;
+      // Stage 1: Full modern schema (includes recurrence_interval, event_kind, yearly)
+      let { error } = await runMutation(extendedPayload);
 
-        showToast(t.calendar.eventCreatedToast, "success");
+      // Stage 2: Pre-20261206 schema (no recurrence_interval / event_kind / 'yearly' check)
+      if (
+        error &&
+        (isMissingColumnError(error) || isCheckConstraintError(error))
+      ) {
+        const safeCategory =
+          isCheckConstraintError(error) &&
+          /category/i.test(error.message ?? "")
+            ? mapCategoryToLegacyEnum(corePayload.category)
+            : basePayload.category;
+        const safeRule: CalendarRecurrenceRule =
+          recurrenceRule === "yearly" ? "monthly" : recurrenceRule;
+
+        const retry2 = await runMutation({
+          ...basePayload,
+          category: safeCategory,
+          recurrence_rule: safeRule,
+        });
+        error = retry2.error;
       }
+
+      // Stage 3: Minimal core schema (pre-20261123 without visibility/recurrence/category_color)
+      if (
+        error &&
+        (isMissingColumnError(error) || isCheckConstraintError(error))
+      ) {
+        const safeCategory =
+          isCheckConstraintError(error) &&
+          /category/i.test(error.message ?? "")
+            ? mapCategoryToLegacyEnum(corePayload.category)
+            : corePayload.category;
+
+        const retry3 = await runMutation({
+          ...corePayload,
+          category: safeCategory,
+        });
+        error = retry3.error;
+      }
+
+      if (error) {
+        console.error("[Calendar] Save event Supabase error:", {
+          code: error.code,
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          raw: error,
+        });
+        throw error;
+      }
+
+      showToast(
+        editingEvent
+          ? t.calendar.eventUpdatedToast
+          : t.calendar.eventCreatedToast,
+        "success"
+      );
 
       setModalOpen(false);
       await loadCalendarData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      const parsed = extractSupabaseError(err, t.errors.generic);
+      console.error("[Calendar] Save event exception:", parsed, err);
+      const displayMsg = parsed.hint
+        ? `${parsed.message} (${parsed.hint})`
+        : parsed.message;
+      showToast(displayMsg, "error");
     } finally {
       setSaving(false);
     }
@@ -914,7 +1060,8 @@ export default function CalendarPage() {
       .eq("id", eventId);
 
     if (error) {
-      showToast(error.message, "error");
+      console.error("[Calendar] Delete event error:", error);
+      showToast(error.message || t.errors.generic, "error");
       return;
     }
     showToast(t.calendar.eventDeletedToast, "success");
@@ -935,15 +1082,16 @@ export default function CalendarPage() {
           color: newCatColor,
           created_by: profile.id,
         });
-      if (error) throw error;
+      if (error) {
+        console.error("[Calendar] Create category Supabase error:", error);
+        throw error;
+      }
       setNewCatName("");
       showToast(tv.calendarExt.categoryAddedToast, "success");
       await loadCalendarData();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : t.errors.generic,
-        "error"
-      );
+      const parsed = extractSupabaseError(err, t.errors.generic);
+      showToast(parsed.message, "error");
     } finally {
       setSavingCat(false);
     }
@@ -1738,8 +1886,8 @@ export default function CalendarPage() {
           onSubmit={handleSaveEvent}
           className="box-border w-full max-w-full min-w-0 space-y-3"
         >
-          {/* Row 1: Scope (Family | Private) + Category Chips on one compact row */}
-          <div className="flex min-w-0 items-center gap-2">
+          {/* Row 1: Scope (Family | Private) + Kind (Event | Reminder) on one balanced row */}
+          <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="inline-flex shrink-0 items-center rounded-full bg-[#EFECE6] p-0.5">
               <button
                 type="button"
@@ -1767,70 +1915,70 @@ export default function CalendarPage() {
               </button>
             </div>
 
-            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-              {availableCategoryNames.map((cat) => {
-                const selected =
-                  category.toLowerCase() === cat.name.toLowerCase();
-                const displayName =
-                  cat.name.toLowerCase() === "birthday" && language === "es"
-                    ? "Cumpleaños"
-                    : cat.name;
-                return (
-                  <button
-                    key={cat.name}
-                    type="button"
-                    onClick={() => handleSelectCategory(cat.name)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                      selected
-                        ? "border-[#1A1816] bg-[#1A1816] text-white"
-                        : "border-black/[0.09] bg-white text-[#524D47]"
-                    }`}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: cat.color }}
-                    />
-                    <span>{displayName}</span>
-                  </button>
-                );
-              })}
+            <div className="inline-flex shrink-0 items-center rounded-full bg-[#EFECE6] p-0.5">
+              <button
+                type="button"
+                onClick={() => setEventKind("event")}
+                className={`rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                  eventKind === "event"
+                    ? "bg-white text-[#2C4C3B] shadow-2xs"
+                    : "text-[#6B655E]"
+                }`}
+              >
+                {language === "es" ? "Evento" : "Event"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEventKind("reminder")}
+                className={`rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                  eventKind === "reminder"
+                    ? "bg-white text-[#855F1C] shadow-2xs"
+                    : "text-[#6B655E]"
+                }`}
+              >
+                {language === "es" ? "Recordatorio" : "Reminder"}
+              </button>
             </div>
           </div>
 
-          {/* Row 2: Title Input + Compact Event/Reminder Pill */}
+          {/* Row 2: Full-width wrapping Category pills (never clipped off right edge) */}
+          <div className="flex w-full max-w-full flex-wrap items-center gap-1.5">
+            {availableCategoryNames.map((cat) => {
+              const selected =
+                category.toLowerCase() === cat.name.toLowerCase();
+              const displayName =
+                cat.name.toLowerCase() === "birthday" && language === "es"
+                  ? "Cumpleaños"
+                  : cat.name;
+              return (
+                <button
+                  key={cat.name}
+                  type="button"
+                  onClick={() => handleSelectCategory(cat.name)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    selected
+                      ? "border-[#1A1816] bg-[#1A1816] text-white"
+                      : "border-black/[0.09] bg-white text-[#524D47]"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: cat.color }}
+                  />
+                  <span>{displayName}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 3: Title Input */}
           <div className="min-w-0">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label
-                htmlFor="event-title-input"
-                className="text-xs font-semibold text-[#524D47]"
-              >
-                {t.calendar.eventTitleLabel}
-              </label>
-              <div className="inline-flex rounded-full bg-[#EFECE6] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setEventKind("event")}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
-                    eventKind === "event"
-                      ? "bg-white text-[#2C4C3B] shadow-2xs"
-                      : "text-[#6B655E]"
-                  }`}
-                >
-                  {language === "es" ? "Evento" : "Event"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEventKind("reminder")}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
-                    eventKind === "reminder"
-                      ? "bg-white text-[#855F1C] shadow-2xs"
-                      : "text-[#6B655E]"
-                  }`}
-                >
-                  {language === "es" ? "Recordatorio" : "Reminder"}
-                </button>
-              </div>
-            </div>
+            <label
+              htmlFor="event-title-input"
+              className="mb-1 block text-xs font-semibold text-[#524D47]"
+            >
+              {t.calendar.eventTitleLabel}
+            </label>
             <input
               id="event-title-input"
               type="text"
